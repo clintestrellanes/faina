@@ -1,0 +1,39 @@
+{
+  "faina-session-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/session_start.py",
+        "timeout": 12
+      }
+    ]
+  },
+  "faina-ledger-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/protect_ledger.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "faina-json-validator": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/validate_ledger.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

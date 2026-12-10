@@ -1,0 +1,26 @@
+# Personal financial data vault (lives in its own PRIVATE Git repo inside data/)
+data/
+
+# Local machine/device identity (never sync across devices)
+.faina-device.json
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.log
+*.tmp
+
+# Secrets (never commit)
+.env
+.env.*
+credentials.json
+token.json

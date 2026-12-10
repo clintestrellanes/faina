@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FAINA — fAInancial Tracker</title>
+  <!-- Optional web fonts (gracefully falls back to local serif / sans / mono offline on Termux) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@300;400;500&family=Roboto+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Mobile Drawer Scrim -->
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+
+  <div class="dashboard-layout">
+    <!-- LEFT SIDEBAR (Abyss #090a0b) -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary Sidebar Navigation">
+      <div class="sidebar-top">
+        <div class="brand-lockup">
+          <div class="brand-glyph" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M5 4h14M5 12h10M5 4v16" stroke-linecap="square" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">FAINA</div>
+            <div class="mono-label brand-tagline">FAINANCIAL TRACKER</div>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="btn-close-sidebar" aria-label="Close sidebar">✕</button>
+      </div>
+
+      <!-- Primary Workspace Navigation -->
+      <div class="sidebar-section">
+        <div class="mono-label section-eyebrow">NAVIGATE</div>
+        <nav class="side-nav" role="tablist" aria-label="Dashboard Views">
+          <button class="side-nav-item active" data-tab="overview">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            </span>
+            <span class="nav-label">Overview</span>
+          </button>
+
+          <button class="side-nav-item" data-tab="inbox">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>
+            </span>
+            <span class="nav-label">Quick List</span>
+            <span class="nav-pill-count hidden" id="nav-inbox-badge">0</span>
+          </button>
+
+          <button class="side-nav-item" data-tab="expenses">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7h18M3 12h18M3 17h18M8 3v18" stroke-linecap="round"/></svg>
+            </span>
+            <span class="nav-label">Expenses</span>
+          </button>
+
+          <button class="side-nav-item" data-tab="sets">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+            </span>
+            <span class="nav-label">Years &amp; Months</span>
+          </button>
+
+          <button class="side-nav-item" data-tab="audit">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg>
+            </span>
+            <span class="nav-label">Audit Log</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Sidebar Period Control Panel -->
+      <div class="sidebar-section sidebar-scroll">
+        <div class="sidebar-section-head">
+          <span class="mono-label section-eyebrow">PERIOD CONTROL</span>
+          <button class="text-action" id="btn-sidebar-all-time">ALL-TIME</button>
+        </div>
+
+        <div class="period-tree" id="sidebar-period-tree">
+          <!-- Populated dynamically with Years & Months -->
+        </div>
+
+        <div class="sidebar-mini-actions">
+          <button class="ghost-btn-xs" id="btn-sidebar-add-year">+ Year</button>
+          <button class="ghost-btn-xs" id="btn-sidebar-add-month">+ Month</button>
+        </div>
+      </div>
+
+      <!-- Sidebar Sync & Device Control Panel (Dark Chrome) -->
+      <div class="sidebar-footer">
+        <div class="chrome-panel">
+          <div class="chrome-panel-head">
+            <span class="mono-label">SYNC CONTROL</span>
+            <span class="status-dot" id="sync-status-dot"></span>
+          </div>
+          <div class="chrome-meta" id="device-meta">Connecting…</div>
+          <div class="chrome-sub" id="git-status-pill">Git: checking</div>
+          <div class="chrome-actions">
+            <button class="glass-btn" id="btn-sync-startup" title="2-way semantic pull & merge">↻ Sync</button>
+            <button class="glass-btn" id="btn-sync-update" title="Commit & push to GitHub">↑ Update</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN VIEWPORT (Obsidian #0f1011) -->
+    <div class="workspace-shell">
+      <!-- Sticky Glassmorphic Control Panel Bar -->
+      <header class="control-bar">
+        <div class="control-bar-left">
+          <button class="glass-btn mobile-only" id="btn-open-sidebar" aria-label="Open sidebar">☰</button>
+          <div class="breadcrumb-block">
+            <span class="mono-label" id="active-breadcrumb">OVERVIEW · ALL-TIME</span>
+          </div>
+        </div>
+
+        <div class="control-bar-center" id="scope-bar">
+          <button class="scope-pill active" data-scope="all">All-Time</button>
+          <select id="scope-year" class="ctrl-select" aria-label="Filter by Year">
+            <option value="">All Years</option>
+          </select>
+          <select id="scope-month" class="ctrl-select" aria-label="Filter by Month">
+            <option value="">All Months</option>
+          </select>
+        </div>
+
+        <div class="control-bar-right">
+          <button class="ghost-btn desktop-hide-sm" id="btn-topbar-sync" title="Sync from GitHub">↻ Sync</button>
+          <button class="ghost-btn desktop-hide-sm" id="btn-topbar-update" title="Commit & Push">↑ Update</button>
+          <button class="primary-cta" id="btn-open-add-expense">
+            <span>Add Expense</span>
+            <span class="cta-arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Stage Content Container -->
+      <div class="stage-container">
+        <!-- TAB 1: OVERVIEW -->
+        <main class="tab-panel active" id="tab-overview">
+          <!-- Nocturnal Gallery Hero Band + Origin AI Prompt Capture -->
+          <section class="hero-band">
+            <div class="hero-left">
+              <div class="eyebrow-pill" id="hero-scope-pill">ALL-TIME LEDGER · PHP</div>
+              <h1 class="display-headline" id="hero-headline">
+                <em>Quiet</em> clarity.
+              </h1>
+              <p class="subhead" id="hero-subhead">
+                Your personal balance across every tracked year and month.
+              </p>
+            </div>
+            <div class="hero-right">
+              <div class="mono-label">TOTAL RECORDED SPEND</div>
+              <div class="hero-metric" id="hero-total-amount">₱0.00</div>
+              <div class="hero-metric-meta" id="hero-budget-line">0 transactions · 0 active days</div>
+              <div class="signal-track hidden" id="hero-budget-track">
+                <div class="signal-fill" id="hero-budget-fill" style="width:0%"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Origin-Style AI Prompt Input (Saves straight into Quick Expense List) -->
+          <section class="prompt-panel">
+            <div class="prompt-header">
+              <span class="mono-label">AI EXPENSE CAPTURE · SAVES TO QUICK LIST FOR ANTIGRAVITY DIGEST</span>
+              <button class="text-action" id="btn-goto-inbox">OPEN QUICK LIST →</button>
+            </div>
+            <form id="quick-strip-form" class="ai-prompt-form">
+              <input
+                type="text"
+                id="quick-strip-input"
+                class="ai-prompt-input"
+                placeholder="Log raw expenses (e.g. 145 jollibee lunch gcash, 25 jeep) — Antigravity digests & removes the list…"
+                autocomplete="off"
+              />
+              <button type="submit" class="ai-prompt-submit" title="Save to Quick Expense List" aria-label="Save to Quick List">→</button>
+            </form>
+          </section>
+
+          <!-- Full-Bleed Chromatic Category Tiles (30px radius, zero border, zero shadow) -->
+          <section class="chromatic-grid" id="kpi-grid"></section>
+
+          <!-- Data Signals & Analytics Panels (Graphite #2e2e2e + Cyan Signal #00b3dd) -->
+          <section class="analytics-grid">
+            <div class="panel span-2">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-label">DATA SIGNAL · TIMELINE</span>
+                  <h2 class="panel-title" id="trend-chart-title">Monthly trajectory</h2>
+                </div>
+                <span class="mono-pill" id="trend-chart-meta">0 PERIODS</span>
+              </div>
+              <div class="chart-stage" id="chart-trend"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-label">DAY OF THE WEEK</span>
+                  <h2 class="panel-title">Weekly rhythm</h2>
+                </div>
+              </div>
+              <div class="chart-stage" id="chart-weekdays"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-label">CATEGORIES</span>
+                  <h2 class="panel-title">By category</h2>
+                </div>
+              </div>
+              <div class="signal-bars" id="chart-categories"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-label">PAYMENT METHOD</span>
+                  <h2 class="panel-title">Payment mix</h2>
+                </div>
+              </div>
+              <div class="signal-bars" id="chart-payments"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="mono-label">TYPE / MODE</span>
+                  <h2 class="panel-title">Mode breakdown</h2>
+                </div>
+              </div>
+              <div class="signal-bars" id="chart-types"></div>
+            </div>
+          </section>
+
+          <!-- Recent Ledger Activity -->
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">LATEST ENTRIES</span>
+                <h2 class="panel-title">Recent activity</h2>
+              </div>
+              <button class="ghost-btn-sm" id="btn-goto-expenses">View all →</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Item / Description</th>
+                    <th>Category</th>
+                    <th>Type / Mode</th>
+                    <th>Payment</th>
+                    <th>Day</th>
+                    <th class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="recent-expenses-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+
+        <!-- TAB 2: QUICK EXPENSE LIST (AI DIGEST QUEUE — FULL CRUD) -->
+        <main class="tab-panel" id="tab-inbox">
+          <section class="section-header-row">
+            <div>
+              <span class="mono-label">AI DIGEST QUEUE · MANUAL &amp; AGENT CRUD</span>
+              <h1 class="section-serif"><em>Quick</em> expense list</h1>
+              <p class="subhead">
+                Drop raw expenses here from your phone or PC, edit or delete items manually, or push via <strong>Update</strong> and tell Antigravity to check &amp; digest the list.
+              </p>
+            </div>
+            <button class="ghost-btn" id="btn-clear-inbox">Clear List</button>
+          </section>
+
+          <section class="panel">
+            <form id="inbox-form" class="stack-form">
+              <label class="field-label">
+                <span class="mono-label">MESSAGE / CONTEXT FOR AI (OPTIONAL — E.G. YEAR, MONTH, PAYMENT RULES)</span>
+                <input
+                  type="text"
+                  id="inbox-context"
+                  class="void-input"
+                  placeholder="e.g. This list is from October 2025, all paid via GCash unless stated…"
+                  autocomplete="off"
+                />
+              </label>
+
+              <label class="field-label">
+                <span class="mono-label">PASTE OR TYPE RAW EXPENSE LINES</span>
+                <textarea
+                  id="inbox-textarea"
+                  class="void-textarea"
+                  rows="4"
+                  placeholder="145 jollibee chickenjoy lunch gcash&#10;25 jeep fare cash&#10;95 iced coffee maya&#10;(Leave blank if you only want to save/update the AI message above)"
+                ></textarea>
+              </label>
+              <div class="form-row-between">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="inbox-split-lines" checked />
+                  <span>Split each line into a separate editable item</span>
+                </label>
+                <button type="submit" class="primary-cta">
+                  <span>Save to List</span>
+                  <span class="cta-arrow">→</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">PENDING DIGEST QUEUE</span>
+                <h2 class="panel-title" id="inbox-list-heading">Pending items (0)</h2>
+              </div>
+              <span class="eyebrow-pill hidden" id="inbox-ready-banner">READY FOR ANTIGRAVITY DIGEST</span>
+            </div>
+            <div class="ai-msg-banner hidden" id="inbox-ai-message-banner">
+              <div>
+                <span class="mono-label">PINNED MESSAGE FOR AI</span>
+                <div class="ai-msg-text" id="inbox-ai-message-text"></div>
+              </div>
+              <div class="row-actions">
+                <button class="ghost-btn-sm" id="btn-edit-ai-message">Edit</button>
+                <button class="ghost-btn-sm" id="btn-clear-ai-message">Clear</button>
+              </div>
+            </div>
+            <div class="inbox-list" id="inbox-items-container"></div>
+          </section>
+        </main>
+
+        <!-- TAB 3: EXPENSES LEDGER (7-COLUMN FULL MANUAL CRUD) -->
+        <main class="tab-panel" id="tab-expenses">
+          <section class="section-header-row">
+            <div>
+              <span class="mono-label">7-COLUMN SPREADSHEET LEDGER</span>
+              <h1 class="section-serif"><em>Expense</em> ledger</h1>
+            </div>
+            <div class="btn-row">
+              <button class="ghost-btn" id="btn-open-import-csv">Import CSV</button>
+              <button class="ghost-btn" id="btn-export-csv">Export CSV</button>
+              <button class="primary-cta" id="btn-open-add-expense-2">
+                <span>Add Expense</span>
+                <span class="cta-arrow">→</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <!-- Filter Control Panel -->
+            <div class="filters-grid">
+              <input type="text" id="filter-search" class="void-input" placeholder="Search item, category, notes…" />
+              <select id="filter-category" class="ctrl-select"><option value="">All Categories</option></select>
+              <select id="filter-type" class="ctrl-select"><option value="">All Types / Modes</option></select>
+              <select id="filter-payment" class="ctrl-select"><option value="">All Payments</option></select>
+              <select id="filter-day" class="ctrl-select">
+                <option value="">All Days</option>
+                <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
+                <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
+              </select>
+              <button class="ghost-btn-sm" id="btn-reset-filters">Reset</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Item / Description</th>
+                    <th>Category</th>
+                    <th>Type / Mode</th>
+                    <th>Payment Method</th>
+                    <th>Day of the Week</th>
+                    <th class="num">Amount</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="expenses-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </main>
+
+        <!-- TAB 4: YEARS & MONTHS SETS + TAXONOMY -->
+        <main class="tab-panel" id="tab-sets">
+          <section class="section-header-row">
+            <div>
+              <span class="mono-label">PERIOD SETS &amp; BUDGET CAPS</span>
+              <h1 class="section-serif"><em>Years</em> &amp; months</h1>
+            </div>
+            <div class="btn-row">
+              <button class="ghost-btn" id="btn-open-add-year">+ New Year</button>
+              <button class="primary-cta" id="btn-open-add-month">
+                <span>New Month Set</span>
+                <span class="cta-arrow">→</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">ANNUAL SETS</span>
+                <h2 class="panel-title">Years</h2>
+              </div>
+            </div>
+            <div class="sets-grid" id="years-sets-grid"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">MONTHLY SETS</span>
+                <h2 class="panel-title">Months</h2>
+              </div>
+            </div>
+            <div class="sets-grid" id="months-sets-grid"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">SPREADSHEET DROPDOWNS</span>
+                <h2 class="panel-title">Categories, types &amp; payment methods</h2>
+              </div>
+            </div>
+            <div class="taxonomy-grid" id="taxonomy-manager"></div>
+          </section>
+        </main>
+
+        <!-- TAB 5: AUDIT LOG -->
+        <main class="tab-panel" id="tab-audit">
+          <section class="section-header-row">
+            <div>
+              <span class="mono-label">IMMUTABLE NDJSON TRAIL · 2-WAY SYNC HISTORY</span>
+              <h1 class="section-serif"><em>Audit</em> log</h1>
+            </div>
+            <div class="btn-row">
+              <input type="text" id="audit-search" class="void-input" placeholder="Search events…" />
+              <select id="audit-action-filter" class="ctrl-select">
+                <option value="">All Actions</option>
+                <option value="EXPENSE_CREATE">EXPENSE_CREATE</option>
+                <option value="EXPENSE_UPDATE">EXPENSE_UPDATE</option>
+                <option value="EXPENSE_DELETE">EXPENSE_DELETE</option>
+                <option value="EXPENSE_RESTORE">EXPENSE_RESTORE</option>
+                <option value="INBOX_ADD">INBOX_ADD</option>
+                <option value="INBOX_MESSAGE">INBOX_MESSAGE</option>
+                <option value="INBOX_EDIT">INBOX_EDIT</option>
+                <option value="INBOX_DELETE">INBOX_DELETE</option>
+                <option value="INBOX_DIGEST">INBOX_DIGEST</option>
+                <option value="YEAR_CREATE">YEAR_CREATE</option>
+                <option value="MONTH_CREATE">MONTH_CREATE</option>
+                <option value="SYNC_MERGE">SYNC_MERGE</option>
+                <option value="CONFLICT_RESOLVED">CONFLICT_RESOLVED</option>
+                <option value="CSV_IMPORT">CSV_IMPORT</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="audit-list" id="audit-list"></div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT EXPENSE -->
+  <div class="modal-backdrop hidden" id="modal-expense">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">EXPENSE RECORD</span>
+          <h3 class="modal-serif" id="modal-expense-title">Add expense</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-expense">✕</button>
+      </div>
+      <form id="form-expense" class="stack-form">
+        <input type="hidden" id="exp-id" />
+        <input type="hidden" id="exp-convert-inbox-id" />
+
+        <div class="two-col">
+          <label class="field-label">
+            <span class="mono-label">DATE</span>
+            <input type="date" id="exp-date" class="void-input" required />
+          </label>
+          <label class="field-label">
+            <span class="mono-label">DAY OF THE WEEK (AUTO)</span>
+            <input type="text" id="exp-day-preview" class="void-input readonly" readonly />
+          </label>
+        </div>
+
+        <label class="field-label">
+          <span class="mono-label">ITEM / DESCRIPTION</span>
+          <input type="text" id="exp-item" class="void-input" placeholder="e.g. Jollibee Lunch" required />
+        </label>
+
+        <div class="two-col">
+          <label class="field-label">
+            <span class="mono-label">AMOUNT (₱)</span>
+            <input type="number" step="0.01" min="0" id="exp-amount" class="void-input" placeholder="0.00" required />
+          </label>
+          <label class="field-label">
+            <span class="mono-label">CATEGORY</span>
+            <input type="text" id="exp-category" list="dl-categories" class="void-input" placeholder="Select or type custom" required />
+            <datalist id="dl-categories"></datalist>
+          </label>
+        </div>
+
+        <div class="two-col">
+          <label class="field-label">
+            <span class="mono-label">TYPE / MODE</span>
+            <input type="text" id="exp-type" list="dl-types" class="void-input" placeholder="Need, Want, Fixed…" required />
+            <datalist id="dl-types"></datalist>
+          </label>
+          <label class="field-label">
+            <span class="mono-label">PAYMENT METHOD</span>
+            <input type="text" id="exp-payment" list="dl-payments" class="void-input" placeholder="Cash, GCash, Maya…" required />
+            <datalist id="dl-payments"></datalist>
+          </label>
+        </div>
+
+        <label class="field-label">
+          <span class="mono-label">NOTES (OPTIONAL)</span>
+          <input type="text" id="exp-notes" class="void-input" placeholder="Additional context…" />
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-expense">Cancel</button>
+          <button type="submit" class="primary-cta" id="btn-save-expense">
+            <span>Save Expense</span>
+            <span class="cta-arrow">→</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: YEAR SET -->
+  <div class="modal-backdrop hidden" id="modal-year">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">ANNUAL PERIOD SET</span>
+          <h3 class="modal-serif" id="modal-year-title">Create year set</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-year">✕</button>
+      </div>
+      <form id="form-year" class="stack-form">
+        <input type="hidden" id="year-edit-mode" />
+        <label class="field-label">
+          <span class="mono-label">YEAR</span>
+          <input type="number" id="year-input" min="2000" max="2100" class="void-input" required />
+        </label>
+        <label class="field-label">
+          <span class="mono-label">ANNUAL BUDGET CAP (OPTIONAL, ₱)</span>
+          <input type="number" step="0.01" min="0" id="year-budget-input" class="void-input" placeholder="Leave blank for none" />
+        </label>
+        <label class="field-label">
+          <span class="mono-label">NOTES</span>
+          <input type="text" id="year-notes-input" class="void-input" placeholder="Annual notes…" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-year">Cancel</button>
+          <button type="submit" class="primary-cta"><span>Save Year</span><span class="cta-arrow">→</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MONTH SET -->
+  <div class="modal-backdrop hidden" id="modal-month">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">MONTHLY PERIOD SET</span>
+          <h3 class="modal-serif" id="modal-month-title">Create month set</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-month">✕</button>
+      </div>
+      <form id="form-month" class="stack-form">
+        <input type="hidden" id="month-edit-key" />
+        <div class="two-col" id="month-create-fields">
+          <label class="field-label">
+            <span class="mono-label">YEAR</span>
+            <input type="number" id="month-year-input" min="2000" max="2100" class="void-input" required />
+          </label>
+          <label class="field-label">
+            <span class="mono-label">MONTH</span>
+            <select id="month-num-input" class="ctrl-select">
+              <option value="1">January (01)</option><option value="2">February (02)</option>
+              <option value="3">March (03)</option><option value="4">April (04)</option>
+              <option value="5">May (05)</option><option value="6">June (06)</option>
+              <option value="7">July (07)</option><option value="8">August (08)</option>
+              <option value="9">September (09)</option><option value="10">October (10)</option>
+              <option value="11">November (11)</option><option value="12">December (12)</option>
+            </select>
+          </label>
+        </div>
+        <label class="field-label">
+          <span class="mono-label">MONTHLY BUDGET LIMIT (OPTIONAL, ₱)</span>
+          <input type="number" step="0.01" min="0" id="month-budget-input" class="void-input" placeholder="e.g. 10000" />
+        </label>
+        <label class="field-label">
+          <span class="mono-label">NOTES</span>
+          <input type="text" id="month-notes-input" class="void-input" placeholder="Notes for this month…" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-month">Cancel</button>
+          <button type="submit" class="primary-cta"><span>Save Month</span><span class="cta-arrow">→</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT QUICK LIST ITEM -->
+  <div class="modal-backdrop hidden" id="modal-inbox-edit">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">QUICK EXPENSE LIST</span>
+          <h3 class="modal-serif">Edit pending item</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-inbox-edit">✕</button>
+      </div>
+      <form id="form-inbox-edit" class="stack-form">
+        <input type="hidden" id="inbox-edit-id" />
+        <label class="field-label">
+          <span class="mono-label">RAW EXPENSE TEXT</span>
+          <textarea id="inbox-edit-text" rows="3" class="void-textarea" required></textarea>
+        </label>
+        <label class="field-label">
+          <span class="mono-label">AI CONTEXT / MESSAGE (OPTIONAL)</span>
+          <input type="text" id="inbox-edit-context" class="void-input" placeholder="e.g. Year 2025, Oct 12, paid via GCash…" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-inbox-edit">Cancel</button>
+          <button type="submit" class="primary-cta"><span>Save Changes</span><span class="cta-arrow">→</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GIT UPDATE / PUSH -->
+  <div class="modal-backdrop hidden" id="modal-update">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">2-WAY SEMANTIC SYNC</span>
+          <h3 class="modal-serif">Commit &amp; push</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-update">✕</button>
+      </div>
+      <form id="form-update" class="stack-form">
+        <label class="field-label">
+          <span class="mono-label">COMMIT MESSAGE (OPTIONAL)</span>
+          <input type="text" id="update-commit-msg" class="void-input" placeholder="e.g. Added today's phone expenses" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-update">Cancel</button>
+          <button type="submit" class="primary-cta"><span>Commit &amp; Push</span><span class="cta-arrow">→</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT CSV -->
+  <div class="modal-backdrop hidden" id="modal-csv">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label">GOOGLE SHEETS IMPORT</span>
+          <h3 class="modal-serif">Import 7-column CSV</h3>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-csv">✕</button>
+      </div>
+      <form id="form-csv" class="stack-form">
+        <label class="field-label">
+          <span class="mono-label">CHOOSE CSV FILE</span>
+          <input type="file" id="csv-file-input" accept=".csv,text/csv" class="void-input" />
+        </label>
+        <label class="field-label">
+          <span class="mono-label">OR PASTE CSV CONTENT</span>
+          <textarea id="csv-text-input" rows="5" class="void-textarea" placeholder="Date,Item / Description,Category,Type / Mode,Payment Method,Amount,Day of the Week"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" data-close-modal="modal-csv">Cancel</button>
+          <button type="submit" class="primary-cta"><span>Import Expenses</span><span class="cta-arrow">→</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1123 @@
+/* FAINA — fAInancial Tracker Dashboard Controller */
+
+const state = {
+  tab: "overview",
+  scopeYear: "",
+  scopeMonth: "",
+  filters: { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "" },
+  auditFilters: { search: "", action: "" },
+  data: null,
+  audit: [],
+  toastTimer: null,
+};
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const TAB_TITLES = {
+  overview: "OVERVIEW",
+  inbox: "QUICK LIST",
+  expenses: "EXPENSE LEDGER",
+  sets: "YEARS & MONTHS",
+  audit: "AUDIT LOG",
+};
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    ...opts,
+  });
+  const ct = res.headers.get("Content-Type") || "";
+  const body = ct.includes("application/json") ? await res.json() : await res.text();
+  if (!res.ok) {
+    throw new Error((body && body.error) || `Request failed (${res.status})`);
+  }
+  return body;
+}
+
+function fmtMoney(val, sym = "₱") {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return `${sym}${Number(val).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function esc(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function computeDayName(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return DAYS[dt.getDay()] || "";
+}
+
+function showToast(message, actionLabel = null, actionFn = null) {
+  const el = document.getElementById("toast");
+  clearTimeout(state.toastTimer);
+  el.innerHTML = `<span>${esc(message)}</span>`;
+  if (actionLabel && actionFn) {
+    const btn = document.createElement("button");
+    btn.textContent = actionLabel;
+    btn.onclick = () => {
+      el.classList.add("hidden");
+      actionFn();
+    };
+    el.appendChild(btn);
+  }
+  el.classList.remove("hidden");
+  state.toastTimer = setTimeout(() => el.classList.add("hidden"), 4800);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.remove("hidden");
+}
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+}
+
+function openSidebar() {
+  document.getElementById("sidebar").classList.add("open");
+  document.getElementById("drawer-backdrop").classList.remove("hidden");
+}
+function closeSidebar() {
+  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("drawer-backdrop").classList.add("hidden");
+}
+
+function buildStateUrl() {
+  const qs = new URLSearchParams();
+  if (state.scopeYear) qs.set("year", state.scopeYear);
+  if (state.scopeMonth) qs.set("month", state.scopeMonth);
+  for (const [k, v] of Object.entries(state.filters)) {
+    if (v) qs.set(k, v);
+  }
+  const s = qs.toString();
+  return s ? `/api/state?${s}` : "/api/state";
+}
+
+async function refreshAll() {
+  try {
+    state.data = await api(buildStateUrl());
+    renderChromeAndSidebar();
+    renderScopeControls();
+    renderOverview();
+    renderInbox();
+    renderExpensesTable();
+    renderSets();
+    if (state.tab === "audit") {
+      await refreshAudit();
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function refreshAudit() {
+  try {
+    const qs = new URLSearchParams({ limit: "100" });
+    if (state.auditFilters.search) qs.set("search", state.auditFilters.search);
+    if (state.auditFilters.action) qs.set("action", state.auditFilters.action);
+    const res = await api(`/api/audit?${qs.toString()}`);
+    state.audit = res.entries || [];
+    renderAuditLog();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderChromeAndSidebar() {
+  const d = state.data;
+  const sym = d.currency_symbol || "₱";
+  const dev = d.device || {};
+  document.getElementById("device-meta").textContent = `${dev.device_id || "local"} · ${dev.platform || "linux"}`;
+
+  const git = d.git || {};
+  const gitPill = document.getElementById("git-status-pill");
+  const dot = document.getElementById("sync-status-dot");
+  dot.classList.toggle("dirty", Boolean(git.dirty || git.ahead || git.behind));
+
+  if (!git.is_git_repo) {
+    gitPill.textContent = "GIT: NOT INITIALIZED";
+  } else if (!git.has_origin) {
+    gitPill.textContent = `${git.branch} · LOCAL ONLY${git.dirty ? " · UNSAVED" : ""}`;
+  } else {
+    const flags = [];
+    if (git.dirty) flags.push("MODIFIED");
+    if (git.ahead) flags.push(`↑${git.ahead}`);
+    if (git.behind) flags.push(`↓${git.behind}`);
+    gitPill.textContent = `${git.branch}${flags.length ? " · " + flags.join(" ") : " · SYNCED"}`;
+  }
+
+  const scopeLabel = state.scopeMonth || state.scopeYear || "ALL-TIME";
+  document.getElementById("active-breadcrumb").textContent = `${TAB_TITLES[state.tab] || "FAINA"} · ${scopeLabel}`;
+
+  const inboxCount = (d.inbox || []).length;
+  const badge = document.getElementById("nav-inbox-badge");
+  badge.textContent = String(inboxCount);
+  badge.classList.toggle("hidden", inboxCount === 0);
+
+  // Render Sidebar Period Tree (Years + nested Months)
+  const tree = document.getElementById("sidebar-period-tree");
+  const years = d.years || [];
+  const months = [...(d.months || [])].reverse();
+  if (!years.length) {
+    tree.innerHTML = `<div style="padding:8px 10px;font-size:12px;color:var(--color-fog)">No period sets yet.</div>`;
+    return;
+  }
+
+  tree.innerHTML = years.map((y) => {
+    const yActive = String(state.scopeYear) === String(y.year) && !state.scopeMonth;
+    const yMonths = months.filter((m) => Number(m.year) === Number(y.year));
+    const monthsHtml = yMonths.map((m) => {
+      const mActive = state.scopeMonth === m.key;
+      const shortName = m.label.split(" ")[0].slice(0, 3);
+      return `
+        <button class="period-month-btn ${mActive ? "active" : ""}" data-sidebar-month="${esc(m.key)}">
+          <span>${esc(shortName)} ${m.year}</span>
+          <span class="period-amt">${fmtMoney(m.total, sym)}</span>
+        </button>
+      `;
+    }).join("");
+
+    return `
+      <button class="period-year-btn ${yActive ? "active" : ""}" data-sidebar-year="${y.year}">
+        <span>${y.year}</span>
+        <span class="period-amt">${fmtMoney(y.total, sym)}</span>
+      </button>
+      ${monthsHtml}
+    `;
+  }).join("");
+}
+
+function renderScopeControls() {
+  const d = state.data;
+  const allChip = document.querySelector('.scope-pill[data-scope="all"]');
+  allChip.classList.toggle("active", !state.scopeYear && !state.scopeMonth);
+
+  const yearSel = document.getElementById("scope-year");
+  const curYear = state.scopeYear;
+  yearSel.innerHTML = `<option value="">All Years</option>` +
+    (d.years || []).map((y) => `<option value="${y.year}" ${String(y.year) === String(curYear) ? "selected" : ""}>${y.year}</option>`).join("");
+
+  const monthSel = document.getElementById("scope-month");
+  const filteredMonths = (d.months || []).filter((m) => !state.scopeYear || String(m.year) === String(state.scopeYear));
+  monthSel.innerHTML = `<option value="">All Months</option>` +
+    filteredMonths.map((m) => `<option value="${m.key}" ${m.key === state.scopeMonth ? "selected" : ""}>${esc(m.label)} (${m.key})</option>`).join("");
+
+  const meta = d.metadata || {};
+  populateSelect("filter-category", meta.categories || [], "All Categories", state.filters.category);
+  populateSelect("filter-type", meta.types_modes || [], "All Types / Modes", state.filters.type_mode);
+  populateSelect("filter-payment", meta.payment_methods || [], "All Payments", state.filters.payment_method);
+
+  populateDatalist("dl-categories", meta.categories || []);
+  populateDatalist("dl-types", meta.types_modes || []);
+  populateDatalist("dl-payments", meta.payment_methods || []);
+}
+
+function populateSelect(id, options, placeholder, selected) {
+  const el = document.getElementById(id);
+  el.innerHTML = `<option value="">${esc(placeholder)}</option>` +
+    options.map((o) => `<option value="${esc(o)}" ${o === selected ? "selected" : ""}>${esc(o)}</option>`).join("");
+}
+
+function populateDatalist(id, options) {
+  document.getElementById(id).innerHTML = options.map((o) => `<option value="${esc(o)}"></option>`).join("");
+}
+
+function renderOverview() {
+  const d = state.data;
+  const s = d.summary;
+  const sym = d.currency_symbol || "₱";
+  const inboxCount = (d.inbox || []).length;
+
+  // Hero Band
+  const scopeLabel = state.scopeMonth || state.scopeYear || "All-Time";
+  document.getElementById("hero-scope-pill").textContent = `${scopeLabel.toUpperCase()} · ${d.currency || "PHP"}`;
+  if (state.scopeMonth) {
+    const mObj = (d.months || []).find((m) => m.key === state.scopeMonth);
+    const labelParts = (mObj ? mObj.label : state.scopeMonth).split(" ");
+    document.getElementById("hero-headline").innerHTML = `<em>${esc(labelParts[0])}</em> ${esc(labelParts[1] || "")}.`;
+    document.getElementById("hero-subhead").textContent = `Focused ledger and spending signals for ${mObj ? mObj.label : state.scopeMonth}.`;
+  } else if (state.scopeYear) {
+    document.getElementById("hero-headline").innerHTML = `<em>Year</em> ${esc(state.scopeYear)}.`;
+    document.getElementById("hero-subhead").textContent = `Annual summary across all tracked months in ${state.scopeYear}.`;
+  } else {
+    document.getElementById("hero-headline").innerHTML = `<em>Quiet</em> clarity.`;
+    document.getElementById("hero-subhead").textContent = `Your unified balance across every tracked year, month, and category.`;
+  }
+
+  document.getElementById("hero-total-amount").textContent = fmtMoney(s.total_amount, sym);
+  const track = document.getElementById("hero-budget-track");
+  if (s.budget_limit !== null) {
+    const pct = Math.min(100, s.budget_percent || 0);
+    const statusText = s.budget_remaining < 0
+      ? `OVER BY ${fmtMoney(Math.abs(s.budget_remaining), sym)}`
+      : `${fmtMoney(s.budget_remaining, sym)} REMAINING`;
+    document.getElementById("hero-budget-line").textContent =
+      `BUDGET ${fmtMoney(s.budget_limit, sym)} · ${statusText} (${s.budget_percent}%)`;
+    track.classList.remove("hidden");
+    document.getElementById("hero-budget-fill").style.width = `${pct}%`;
+  } else {
+    document.getElementById("hero-budget-line").textContent =
+      `${s.count} TRANSACTIONS · ${s.active_days} ACTIVE DAY(S)`;
+    track.classList.add("hidden");
+  }
+
+  // Peak Day of the Week
+  const peakDay = [...(s.by_day_of_week || [])].sort((a, b) => b.total - a.total)[0];
+  const peakText = peakDay && peakDay.total > 0 ? `Peak: ${peakDay.label} (${fmtMoney(peakDay.total, sym)})` : "No weekday trend yet";
+
+  // 4 Chromatic Gallery Tiles (Iris Gleam, Silver Inverted, Orchid Bloom, Periwinkle)
+  const budgetTileValue = s.budget_limit !== null
+    ? fmtMoney(s.budget_remaining, sym)
+    : `${(d.months || []).length} Set${(d.months || []).length === 1 ? "" : "s"}`;
+  const budgetTileDesc = s.budget_limit !== null
+    ? `${s.budget_percent}% of ${fmtMoney(s.budget_limit, sym)} budget used`
+    : `${(d.years || []).length} year(s) configured — manage limits`;
+
+  document.getElementById("kpi-grid").innerHTML = `
+    <button class="chroma-tile iris" data-tile-tab="inbox">
+      <span class="chroma-eyebrow">QUICK EXPENSE LIST</span>
+      <div class="chroma-value">${inboxCount} Pending</div>
+      <div class="chroma-desc">${inboxCount ? "Ready for Antigravity to digest & clear." : "Drop raw notes while on the go."}</div>
+    </button>
+
+    <button class="chroma-tile silver" data-tile-tab="sets">
+      <span class="chroma-eyebrow">${s.budget_limit !== null ? "BUDGET REMAINING" : "PERIOD SETS"}</span>
+      <div class="chroma-value">${esc(budgetTileValue)}</div>
+      <div class="chroma-desc">${esc(budgetTileDesc)}</div>
+    </button>
+
+    <button class="chroma-tile orchid" data-tile-tab="expenses">
+      <span class="chroma-eyebrow">TOP CATEGORY</span>
+      <div class="chroma-value">${esc(s.top_category ? s.top_category.label : "No Spend")}</div>
+      <div class="chroma-desc">${s.top_category ? `${fmtMoney(s.top_category.total, sym)} · ${s.top_category.percent}% of scope` : "Add your first entry to analyze"}</div>
+    </button>
+
+    <button class="chroma-tile periwinkle" data-tile-tab="expenses">
+      <span class="chroma-eyebrow">DAILY AVERAGE</span>
+      <div class="chroma-value">${fmtMoney(s.average_per_day, sym)}</div>
+      <div class="chroma-desc">${esc(peakText)}</div>
+    </button>
+  `;
+
+  // Spending Trajectory (Cyan Signal Line + Area SVG Chart)
+  if (state.scopeMonth) {
+    document.getElementById("trend-chart-title").textContent = `Daily spend · ${state.scopeMonth}`;
+    document.getElementById("trend-chart-meta").textContent = `${s.by_date.length} ACTIVE DAY(S)`;
+    renderCyanLineChart("chart-trend", s.by_date.map((r) => ({ label: r.date.slice(8), full: r.date, value: r.total })), sym);
+  } else {
+    document.getElementById("trend-chart-title").textContent = state.scopeYear ? `Monthly trajectory · ${state.scopeYear}` : "Monthly trajectory";
+    document.getElementById("trend-chart-meta").textContent = `${s.by_month.length} MONTH(S)`;
+    renderCyanLineChart("chart-trend", s.by_month.map((r) => ({ label: r.key.slice(2), full: r.label, value: r.total })), sym);
+  }
+
+  renderCyanBarChart("chart-weekdays", (s.by_day_of_week || []).map((r) => ({ label: r.short, full: r.label, value: r.total })), sym);
+  renderSignalBars("chart-categories", s.by_category, sym);
+  renderSignalBars("chart-payments", s.by_payment_method, sym);
+  renderSignalBars("chart-types", s.by_type_mode, sym);
+
+  // Recent Activity Table
+  const recent = (d.expenses || []).slice(0, 8);
+  const tbody = document.getElementById("recent-expenses-body");
+  if (!recent.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No expenses in this period yet. Click <strong>Add Expense →</strong> or capture in Quick List.</td></tr>`;
+  } else {
+    tbody.innerHTML = recent.map((e) => `
+      <tr>
+        <td style="white-space:nowrap">${esc(e.date)}</td>
+        <td><div class="item-title">${esc(e.item)}</div></td>
+        <td><span class="tag-chip">${esc(e.category)}</span></td>
+        <td><span class="tag-chip">${esc(e.type_mode)}</span></td>
+        <td>${esc(e.payment_method)}</td>
+        <td>${esc(e.day_of_week)}</td>
+        <td class="num amount-cell">${fmtMoney(e.amount, sym)}</td>
+      </tr>
+    `).join("");
+  }
+}
+
+/* Cyan Signal (#00b3dd) Line + Dot Trajectory Chart */
+function renderCyanLineChart(containerId, items, sym) {
+  const el = document.getElementById(containerId);
+  if (!items || !items.length || items.every((i) => i.value === 0)) {
+    el.innerHTML = `<div class="empty-state">No timeline data yet.</div>`;
+    return;
+  }
+  const w = Math.max(480, items.length * 64);
+  const h = 190;
+  const padL = 18;
+  const padR = 18;
+  const padT = 22;
+  const padB = 30;
+  const chartW = w - padL - padR;
+  const chartH = h - padT - padB;
+  const maxVal = Math.max(...items.map((i) => i.value), 1);
+
+  const pts = items.map((item, idx) => {
+    const x = items.length === 1 ? padL + chartW / 2 : padL + (idx / (items.length - 1)) * chartW;
+    const y = padT + chartH - (item.value / maxVal) * chartH;
+    return { ...item, x, y };
+  });
+
+  const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const baselineY = padT + chartH;
+  const areaPath = pts.length > 1
+    ? `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${baselineY} L${pts[0].x.toFixed(1)},${baselineY} Z`
+    : "";
+
+  const gridLines = [0.25, 0.5, 0.75, 1].map((frac) => {
+    const gy = padT + chartH * (1 - frac);
+    return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${w - padR}" y2="${gy.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />`;
+  }).join("");
+
+  const dots = pts.map((p) => `
+    <g>
+      <title>${esc(p.full)}: ${fmtMoney(p.value, sym)}</title>
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#00b3dd" stroke="#2e2e2e" stroke-width="2" />
+      <text x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="#9f9fa0">${esc(p.label)}</text>
+    </g>
+  `).join("");
+
+  el.innerHTML = `
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:200px;display:block">
+      ${gridLines}
+      <line x1="${padL}" y1="${baselineY}" x2="${w - padR}" y2="${baselineY}" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+      ${areaPath ? `<path d="${areaPath}" fill="rgba(0,179,221,0.12)" />` : ""}
+      ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#00b3dd" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />` : ""}
+      ${dots}
+    </svg>
+  `;
+}
+
+/* Cyan Signal (#00b3dd) Vertical Bar Chart for Day of the Week */
+function renderCyanBarChart(containerId, items, sym) {
+  const el = document.getElementById(containerId);
+  if (!items || !items.length || items.every((i) => i.value === 0)) {
+    el.innerHTML = `<div class="empty-state">No weekday pattern yet.</div>`;
+    return;
+  }
+  const w = 420;
+  const h = 186;
+  const padT = 18;
+  const padB = 28;
+  const chartH = h - padT - padB;
+  const maxVal = Math.max(...items.map((i) => i.value), 1);
+  const step = (w - 24) / items.length;
+  const barW = Math.min(30, step - 12);
+
+  const bars = items.map((item, idx) => {
+    const bh = item.value > 0 ? Math.max(4, (item.value / maxVal) * chartH) : 2;
+    const x = 12 + idx * step + (step - barW) / 2;
+    const y = padT + (chartH - bh);
+    const isPeak = item.value === maxVal && item.value > 0;
+    const fill = isPeak ? "#00b3dd" : "rgba(255,255,255,0.22)";
+    return `
+      <g>
+        <title>${esc(item.full)}: ${fmtMoney(item.value, sym)}</title>
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${fill}" />
+        <text x="${(x + barW / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="#9f9fa0">${esc(item.label.toUpperCase())}</text>
+      </g>
+    `;
+  }).join("");
+
+  el.innerHTML = `
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:196px;display:block">
+      <line x1="10" y1="${padT + chartH}" x2="${w - 10}" y2="${padT + chartH}" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+      ${bars}
+    </svg>
+  `;
+}
+
+function renderSignalBars(containerId, rows, sym) {
+  const el = document.getElementById(containerId);
+  if (!rows || !rows.length) {
+    el.innerHTML = `<div class="empty-state">No entries yet.</div>`;
+    return;
+  }
+  el.innerHTML = rows.slice(0, 7).map((r) => `
+    <div>
+      <div class="bar-row-head">
+        <span class="bar-row-label">${esc(r.label)}<span class="bar-row-count">(${r.count})</span></span>
+        <span class="bar-row-val">${fmtMoney(r.total, sym)} · ${r.percent}%</span>
+      </div>
+      <div class="signal-track">
+        <div class="signal-fill" style="width:${Math.max(2, r.percent)}%"></div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderInbox() {
+  const items = state.data.inbox || [];
+  const aiMsg = (state.data.inbox_ai_message && state.data.inbox_ai_message.text) || "";
+  document.getElementById("inbox-list-heading").textContent = `Pending items (${items.length})`;
+  document.getElementById("inbox-ready-banner").classList.toggle("hidden", items.length === 0 && !aiMsg);
+
+  const msgBanner = document.getElementById("inbox-ai-message-banner");
+  msgBanner.classList.toggle("hidden", !aiMsg);
+  document.getElementById("inbox-ai-message-text").textContent = aiMsg;
+
+  const container = document.getElementById("inbox-items-container");
+  if (!items.length) {
+    container.innerHTML = `<div class="empty-state">Quick Expense List is clear. Save raw expenses above, push via Update, then ask Antigravity to check &amp; digest the list.</div>`;
+    return;
+  }
+
+  container.innerHTML = items.map((item) => {
+    const isQueue = item.storage !== "txt_file";
+    const ts = item.created_at ? item.created_at.slice(0, 16).replace("T", " ") : "TXT FILE";
+    const ctxHtml = item.context
+      ? `<div class="inbox-context-tag">AI CONTEXT: ${esc(item.context)}</div>`
+      : "";
+    return `
+      <div class="inbox-card">
+        <div>
+          <div class="inbox-text">${esc(item.text)}</div>
+          ${ctxHtml}
+          <div class="inbox-meta">${esc(item.device || "unknown")} · ${esc(ts)} · ${esc(item.id)}</div>
+        </div>
+        <div class="row-actions">
+          ${isQueue ? `<button class="ghost-btn-sm" data-convert-inbox="${esc(item.id)}">Convert →</button>` : ""}
+          ${isQueue ? `<button class="ghost-btn-sm" data-edit-inbox="${esc(item.id)}">Edit</button>` : ""}
+          ${isQueue ? `<button class="ghost-btn-sm" data-delete-inbox="${esc(item.id)}">Delete</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderExpensesTable() {
+  const d = state.data;
+  const sym = d.currency_symbol || "₱";
+  const expenses = d.expenses || [];
+  const tbody = document.getElementById("expenses-table-body");
+
+  if (!expenses.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No matching expenses found.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = expenses.map((e) => `
+    <tr>
+      <td style="white-space:nowrap">${esc(e.date)}</td>
+      <td>
+        <div class="item-title">${esc(e.item)}</div>
+        ${e.notes ? `<div class="item-notes">${esc(e.notes)}</div>` : ""}
+      </td>
+      <td><span class="tag-chip">${esc(e.category)}</span></td>
+      <td><span class="tag-chip">${esc(e.type_mode)}</span></td>
+      <td>${esc(e.payment_method)}</td>
+      <td>${esc(e.day_of_week)}</td>
+      <td class="num amount-cell">${fmtMoney(e.amount, sym)}</td>
+      <td class="num">
+        <div class="row-actions">
+          <button class="ghost-btn-sm" data-edit-exp="${esc(e.id)}">Edit</button>
+          <button class="ghost-btn-sm" data-delete-exp="${esc(e.id)}">Delete</button>
+        </div>
+      </td>
+    </tr>
+  `).join("");
+}
+
+function renderSets() {
+  const d = state.data;
+  const sym = d.currency_symbol || "₱";
+
+  const yearsGrid = document.getElementById("years-sets-grid");
+  const years = d.years || [];
+  if (!years.length) {
+    yearsGrid.innerHTML = `<div class="empty-state">No year sets yet. Click <strong>+ New Year</strong>.</div>`;
+  } else {
+    yearsGrid.innerHTML = years.map((y) => `
+      <div class="set-card">
+        <div class="set-card-top">
+          <span class="set-card-title">${y.year}</span>
+          <span class="mono-pill">${y.count} TXNS</span>
+        </div>
+        <div class="set-card-amount">${fmtMoney(y.total, sym)}</div>
+        <div class="set-card-sub">${y.annual_budget !== null ? "Budget: " + fmtMoney(y.annual_budget, sym) : "No annual budget"}</div>
+        ${y.budget_percent !== null ? `<div class="signal-track"><div class="signal-fill" style="width:${Math.min(100, y.budget_percent)}%"></div></div>` : ""}
+        ${y.notes ? `<div class="item-notes">${esc(y.notes)}</div>` : ""}
+        <div class="set-card-actions">
+          <button class="ghost-btn-sm" data-jump-year="${y.year}">Open →</button>
+          <button class="ghost-btn-sm" data-edit-year="${y.year}">Edit</button>
+          <button class="ghost-btn-sm" data-delete-year="${y.year}">Delete</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  const monthsGrid = document.getElementById("months-sets-grid");
+  const months = [...(d.months || [])].reverse();
+  if (!months.length) {
+    monthsGrid.innerHTML = `<div class="empty-state">No month sets yet. Click <strong>New Month Set →</strong>.</div>`;
+  } else {
+    monthsGrid.innerHTML = months.map((m) => `
+      <div class="set-card">
+        <div class="set-card-top">
+          <span class="set-card-title">${esc(m.label)}</span>
+          <span class="mono-pill">${m.count} TXNS</span>
+        </div>
+        <div class="set-card-amount">${fmtMoney(m.total, sym)}</div>
+        <div class="set-card-sub">${m.budget_limit !== null ? "Budget: " + fmtMoney(m.budget_limit, sym) + " (" + m.budget_percent + "%)" : "No monthly budget"}</div>
+        ${m.budget_percent !== null ? `<div class="signal-track"><div class="signal-fill" style="width:${Math.min(100, m.budget_percent)}%"></div></div>` : ""}
+        ${m.notes ? `<div class="item-notes">${esc(m.notes)}</div>` : ""}
+        <div class="set-card-actions">
+          <button class="ghost-btn-sm" data-jump-month="${esc(m.key)}">Open →</button>
+          <button class="ghost-btn-sm" data-edit-month="${esc(m.key)}">Edit</button>
+          <button class="ghost-btn-sm" data-delete-month="${esc(m.key)}">Delete</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  const meta = d.metadata || {};
+  const sections = [
+    { key: "categories", title: "CATEGORIES" },
+    { key: "types_modes", title: "TYPES / MODES" },
+    { key: "payment_methods", title: "PAYMENT METHODS" },
+  ];
+  document.getElementById("taxonomy-manager").innerHTML = sections.map((sec) => `
+    <div class="tax-col">
+      <span class="mono-label">${sec.title}</span>
+      <div class="tax-chips">
+        ${(meta[sec.key] || []).map((val) => `
+          <span class="tax-chip">
+            ${esc(val)}
+            <button data-remove-meta-field="${sec.key}" data-remove-meta-val="${esc(val)}" title="Remove">✕</button>
+          </span>
+        `).join("")}
+      </div>
+      <form class="tax-add-row" data-add-meta-field="${sec.key}">
+        <input type="text" class="void-input" placeholder="Add custom…" required />
+        <button type="submit" class="ghost-btn-sm">Add</button>
+      </form>
+    </div>
+  `).join("");
+}
+
+function renderAuditLog() {
+  const list = document.getElementById("audit-list");
+  if (!state.audit.length) {
+    list.innerHTML = `<div class="empty-state">No audit events match your filter.</div>`;
+    return;
+  }
+  list.innerHTML = state.audit.map((evt) => {
+    const isDelete = evt.action === "EXPENSE_DELETE" || evt.action === "YEAR_DELETE" || evt.action === "MONTH_DELETE";
+    const payload = JSON.stringify({ before: evt.before, after: evt.after }, null, 2);
+    return `
+      <div class="audit-row">
+        <div class="audit-row-top">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="mono-pill">${esc(evt.action)}</span>
+            <span class="tag-chip">${esc(evt.actor)}@${esc(evt.device)}</span>
+            <span class="audit-meta">${esc(evt.timestamp.slice(0, 19).replace("T", " "))} UTC</span>
+          </div>
+          ${isDelete ? `<button class="primary-cta" style="padding:6px 12px;font-size:12px" data-restore-type="${esc(evt.target_type)}" data-restore-id="${esc(evt.target_id)}">Restore →</button>` : ""}
+        </div>
+        <div class="audit-summary">${esc(evt.summary)}</div>
+        <details class="audit-details">
+          <summary>INSPECT SNAPSHOT (${esc(evt.target_id)})</summary>
+          <pre class="audit-pre">${esc(payload)}</pre>
+        </details>
+      </div>
+    `;
+  }).join("");
+}
+
+/* Modal Helpers */
+function openAddExpenseModal(prefill = {}) {
+  document.getElementById("modal-expense-title").textContent = prefill.id
+    ? "Edit expense"
+    : prefill.convertInboxId
+      ? "Convert list item"
+      : "Add expense";
+  document.getElementById("exp-id").value = prefill.id || "";
+  document.getElementById("exp-convert-inbox-id").value = prefill.convertInboxId || "";
+  const dateVal = prefill.date || (state.data && state.data.today) || new Date().toISOString().slice(0, 10);
+  document.getElementById("exp-date").value = dateVal;
+  document.getElementById("exp-day-preview").value = computeDayName(dateVal);
+  document.getElementById("exp-item").value = prefill.item || "";
+  document.getElementById("exp-amount").value = prefill.amount !== undefined ? prefill.amount : "";
+  document.getElementById("exp-category").value = prefill.category || "";
+  document.getElementById("exp-type").value = prefill.type_mode || "Need";
+  document.getElementById("exp-payment").value = prefill.payment_method || "Cash";
+  document.getElementById("exp-notes").value = prefill.notes || "";
+  openModal("modal-expense");
+  document.getElementById("exp-item").focus();
+}
+
+function openYearModal(existing = null) {
+  document.getElementById("modal-year-title").textContent = existing ? `Edit year ${existing.year}` : "Create year set";
+  document.getElementById("year-edit-mode").value = existing ? String(existing.year) : "";
+  const yInput = document.getElementById("year-input");
+  yInput.value = existing ? existing.year : Number((state.data?.today || "2026").slice(0, 4));
+  yInput.disabled = Boolean(existing);
+  document.getElementById("year-budget-input").value = existing && existing.annual_budget !== null ? existing.annual_budget : "";
+  document.getElementById("year-notes-input").value = existing ? existing.notes || "" : "";
+  openModal("modal-year");
+}
+
+function openMonthModal(existing = null) {
+  document.getElementById("modal-month-title").textContent = existing ? `Edit ${existing.label}` : "Create month set";
+  document.getElementById("month-edit-key").value = existing ? existing.key : "";
+  document.getElementById("month-create-fields").classList.toggle("hidden", Boolean(existing));
+  const today = state.data?.today || "2026-12-10";
+  document.getElementById("month-year-input").value = existing ? existing.year : Number(today.slice(0, 4));
+  document.getElementById("month-num-input").value = existing ? existing.month : Number(today.slice(5, 7));
+  document.getElementById("month-budget-input").value = existing && existing.budget_limit !== null ? existing.budget_limit : "";
+  document.getElementById("month-notes-input").value = existing ? existing.notes || "" : "";
+  openModal("modal-month");
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll(".side-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
+  document.getElementById("scope-bar").classList.toggle("hidden", tab === "inbox" || tab === "sets" || tab === "audit");
+  const scopeLabel = state.scopeMonth || state.scopeYear || "ALL-TIME";
+  document.getElementById("active-breadcrumb").textContent = `${TAB_TITLES[tab] || "FAINA"} · ${scopeLabel}`;
+  closeSidebar();
+  if (tab === "audit") refreshAudit();
+}
+
+async function triggerSyncStartup() {
+  try {
+    showToast("Syncing with GitHub…");
+    const res = await api("/api/sync/startup", { method: "POST" });
+    showToast(res.message || "Sync complete.");
+    await refreshAll();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function openUpdateModal() {
+  document.getElementById("update-commit-msg").value = "";
+  closeSidebar();
+  openModal("modal-update");
+}
+
+/* Event Wiring */
+function wireEvents() {
+  document.querySelectorAll(".side-nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById("btn-open-sidebar").addEventListener("click", openSidebar);
+  document.getElementById("btn-close-sidebar").addEventListener("click", closeSidebar);
+  document.getElementById("drawer-backdrop").addEventListener("click", closeSidebar);
+
+  document.getElementById("btn-goto-inbox").addEventListener("click", () => switchTab("inbox"));
+  document.getElementById("btn-goto-expenses").addEventListener("click", () => switchTab("expenses"));
+
+  // Scope Controls (Control Bar + Sidebar)
+  const resetToAllTime = () => {
+    state.scopeYear = "";
+    state.scopeMonth = "";
+    refreshAll();
+  };
+  document.querySelector('.scope-pill[data-scope="all"]').addEventListener("click", resetToAllTime);
+  document.getElementById("btn-sidebar-all-time").addEventListener("click", () => {
+    resetToAllTime();
+    closeSidebar();
+  });
+
+  document.getElementById("scope-year").addEventListener("change", (e) => {
+    state.scopeYear = e.target.value;
+    if (state.scopeMonth && !state.scopeMonth.startsWith(state.scopeYear)) state.scopeMonth = "";
+    refreshAll();
+  });
+  document.getElementById("scope-month").addEventListener("change", (e) => {
+    state.scopeMonth = e.target.value;
+    if (state.scopeMonth) state.scopeYear = state.scopeMonth.slice(0, 4);
+    refreshAll();
+  });
+
+  // Expense Filters
+  const filterMap = [
+    ["filter-search", "search"],
+    ["filter-category", "category"],
+    ["filter-type", "type_mode"],
+    ["filter-payment", "payment_method"],
+    ["filter-day", "day_of_week"],
+  ];
+  for (const [id, key] of filterMap) {
+    document.getElementById(id).addEventListener("input", (e) => {
+      state.filters[key] = e.target.value.trim();
+      refreshAll();
+    });
+  }
+  document.getElementById("btn-reset-filters").addEventListener("click", () => {
+    state.filters = { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "" };
+    for (const [id] of filterMap) document.getElementById(id).value = "";
+    refreshAll();
+  });
+
+  // AI Quick Capture Bar
+  document.getElementById("quick-strip-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("quick-strip-input");
+    if (!input.value.trim()) return;
+    try {
+      await api("/api/inbox", { method: "POST", body: JSON.stringify({ text: input.value, split_lines: true }) });
+      input.value = "";
+      showToast("Saved to Quick Expense List.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Multi-line Quick List Form (supports expenses + AI context, or AI message alone)
+  document.getElementById("inbox-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ta = document.getElementById("inbox-textarea");
+    const ctxInput = document.getElementById("inbox-context");
+    const rawText = ta.value.trim();
+    const context = ctxInput.value.trim();
+    if (!rawText && !context) return;
+    const splitLines = document.getElementById("inbox-split-lines").checked;
+    try {
+      const res = await api("/api/inbox", {
+        method: "POST",
+        body: JSON.stringify({ text: rawText, context, split_lines: splitLines }),
+      });
+      ta.value = "";
+      ctxInput.value = "";
+      if (res.count > 0) {
+        showToast(`Saved ${res.count} item(s) to Quick Expense List.`);
+      } else {
+        showToast("Saved pinned message for AI.");
+      }
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.getElementById("btn-edit-ai-message").addEventListener("click", () => {
+    const cur = (state.data?.inbox_ai_message?.text) || "";
+    const ctxInput = document.getElementById("inbox-context");
+    ctxInput.value = cur;
+    ctxInput.focus();
+    showToast("Edit the message above (leave expenses blank) and click Save to List.");
+  });
+
+  document.getElementById("btn-clear-ai-message").addEventListener("click", async () => {
+    try {
+      await api("/api/inbox/message", { method: "DELETE" });
+      showToast("Cleared pinned AI message.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.getElementById("btn-clear-inbox").addEventListener("click", async () => {
+    if (!confirm("Clear all items from the Quick Expense List?")) return;
+    try {
+      await api("/api/inbox", { method: "DELETE" });
+      showToast("Quick Expense List cleared.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Modals & Sync triggers
+  document.getElementById("btn-open-add-expense").addEventListener("click", () => openAddExpenseModal());
+  document.getElementById("btn-open-add-expense-2").addEventListener("click", () => openAddExpenseModal());
+  document.getElementById("btn-open-add-year").addEventListener("click", () => openYearModal());
+  document.getElementById("btn-sidebar-add-year").addEventListener("click", () => { closeSidebar(); openYearModal(); });
+  document.getElementById("btn-open-add-month").addEventListener("click", () => openMonthModal());
+  document.getElementById("btn-sidebar-add-month").addEventListener("click", () => { closeSidebar(); openMonthModal(); });
+  document.getElementById("btn-open-import-csv").addEventListener("click", () => openModal("modal-csv"));
+
+  document.getElementById("btn-sync-startup").addEventListener("click", triggerSyncStartup);
+  document.getElementById("btn-topbar-sync").addEventListener("click", triggerSyncStartup);
+  document.getElementById("btn-sync-update").addEventListener("click", openUpdateModal);
+  document.getElementById("btn-topbar-update").addEventListener("click", openUpdateModal);
+
+  document.getElementById("btn-export-csv").addEventListener("click", () => {
+    const qs = new URLSearchParams();
+    if (state.scopeYear) qs.set("year", state.scopeYear);
+    if (state.scopeMonth) qs.set("month", state.scopeMonth);
+    window.location.href = `/api/export/csv?${qs.toString()}`;
+  });
+
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+  });
+
+  document.getElementById("exp-date").addEventListener("input", (e) => {
+    document.getElementById("exp-day-preview").value = computeDayName(e.target.value);
+  });
+
+  // Expense Form Submit
+  document.getElementById("form-expense").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("exp-id").value;
+    const convertId = document.getElementById("exp-convert-inbox-id").value;
+    const payload = {
+      date: document.getElementById("exp-date").value,
+      item: document.getElementById("exp-item").value,
+      amount: document.getElementById("exp-amount").value,
+      category: document.getElementById("exp-category").value,
+      type_mode: document.getElementById("exp-type").value,
+      payment_method: document.getElementById("exp-payment").value,
+      notes: document.getElementById("exp-notes").value,
+    };
+    try {
+      if (id) {
+        await api(`/api/expenses/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
+        showToast("Expense updated.");
+      } else if (convertId) {
+        await api(`/api/inbox/${encodeURIComponent(convertId)}/convert`, { method: "POST", body: JSON.stringify(payload) });
+        showToast("Converted list item into expense & removed from list.");
+      } else {
+        await api("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
+        showToast("Expense added.");
+      }
+      closeModal("modal-expense");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Year Form Submit
+  document.getElementById("form-year").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editYear = document.getElementById("year-edit-mode").value;
+    const payload = {
+      year: Number(document.getElementById("year-input").value),
+      annual_budget: document.getElementById("year-budget-input").value || null,
+      notes: document.getElementById("year-notes-input").value,
+    };
+    try {
+      if (editYear) {
+        await api(`/api/years/${encodeURIComponent(editYear)}`, { method: "PUT", body: JSON.stringify(payload) });
+        showToast(`Updated year ${editYear}.`);
+      } else {
+        await api("/api/years", { method: "POST", body: JSON.stringify(payload) });
+        showToast(`Created year set ${payload.year}.`);
+      }
+      closeModal("modal-year");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Month Form Submit
+  document.getElementById("form-month").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editKey = document.getElementById("month-edit-key").value;
+    const payload = {
+      year: Number(document.getElementById("month-year-input").value),
+      month: Number(document.getElementById("month-num-input").value),
+      budget_limit: document.getElementById("month-budget-input").value || null,
+      notes: document.getElementById("month-notes-input").value,
+    };
+    try {
+      if (editKey) {
+        await api(`/api/months/${encodeURIComponent(editKey)}`, { method: "PUT", body: JSON.stringify(payload) });
+        showToast(`Updated month ${editKey}.`);
+      } else {
+        const res = await api("/api/months", { method: "POST", body: JSON.stringify(payload) });
+        showToast(`Created month set ${res.month.label}.`);
+      }
+      closeModal("modal-month");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Inbox Edit Form Submit
+  document.getElementById("form-inbox-edit").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("inbox-edit-id").value;
+    const text = document.getElementById("inbox-edit-text").value;
+    const context = document.getElementById("inbox-edit-context").value;
+    try {
+      await api(`/api/inbox/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ text, context }) });
+      closeModal("modal-inbox-edit");
+      showToast("Quick List item updated.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Git Update Form Submit
+  document.getElementById("form-update").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const message = document.getElementById("update-commit-msg").value.trim();
+    try {
+      closeModal("modal-update");
+      showToast("Syncing & pushing to GitHub…");
+      const res = await api("/api/sync/update", { method: "POST", body: JSON.stringify({ message }) });
+      showToast(res.message || "Update complete.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // CSV Import Form
+  document.getElementById("csv-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById("csv-text-input").value = await file.text();
+  });
+  document.getElementById("form-csv").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const csv_text = document.getElementById("csv-text-input").value;
+    if (!csv_text.trim()) return;
+    try {
+      const res = await api("/api/import/csv", { method: "POST", body: JSON.stringify({ csv_text }) });
+      closeModal("modal-csv");
+      document.getElementById("csv-text-input").value = "";
+      showToast(`Imported ${res.imported} expense(s) (skipped ${res.skipped}).`);
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Audit Filters
+  document.getElementById("audit-search").addEventListener("input", (e) => {
+    state.auditFilters.search = e.target.value.trim();
+    refreshAudit();
+  });
+  document.getElementById("audit-action-filter").addEventListener("change", (e) => {
+    state.auditFilters.action = e.target.value;
+    refreshAudit();
+  });
+
+  // Delegated Click Actions
+  document.body.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+
+    try {
+      if (btn.dataset.tileTab) {
+        switchTab(btn.dataset.tileTab);
+      } else if (btn.dataset.sidebarYear) {
+        state.scopeYear = btn.dataset.sidebarYear;
+        state.scopeMonth = "";
+        if (state.tab !== "expenses") switchTab("overview");
+        else closeSidebar();
+        await refreshAll();
+      } else if (btn.dataset.sidebarMonth) {
+        state.scopeMonth = btn.dataset.sidebarMonth;
+        state.scopeYear = state.scopeMonth.slice(0, 4);
+        if (state.tab !== "expenses") switchTab("overview");
+        else closeSidebar();
+        await refreshAll();
+      } else if (btn.dataset.editExp) {
+        const exp = (state.data.expenses || []).find((x) => x.id === btn.dataset.editExp);
+        if (exp) openAddExpenseModal(exp);
+      } else if (btn.dataset.deleteExp) {
+        const id = btn.dataset.deleteExp;
+        await api(`/api/expenses/${encodeURIComponent(id)}`, { method: "DELETE" });
+        await refreshAll();
+        showToast("Expense deleted.", "Undo", async () => {
+          await api(`/api/expenses/${encodeURIComponent(id)}/restore`, { method: "POST" });
+          showToast("Expense restored.");
+          await refreshAll();
+        });
+      } else if (btn.dataset.editInbox) {
+        const item = (state.data.inbox || []).find((x) => x.id === btn.dataset.editInbox);
+        if (item) {
+          document.getElementById("inbox-edit-id").value = item.id;
+          document.getElementById("inbox-edit-text").value = item.text;
+          document.getElementById("inbox-edit-context").value = item.context || "";
+          openModal("modal-inbox-edit");
+        }
+      } else if (btn.dataset.deleteInbox) {
+        await api(`/api/inbox/${encodeURIComponent(btn.dataset.deleteInbox)}`, { method: "DELETE" });
+        showToast("Removed from Quick List.");
+        await refreshAll();
+      } else if (btn.dataset.convertInbox) {
+        const item = (state.data.inbox || []).find((x) => x.id === btn.dataset.convertInbox);
+        if (item) {
+          const amtMatch = item.text.match(/\b(\d+(?:\.\d{1,2})?)\b/);
+          openAddExpenseModal({
+            convertInboxId: item.id,
+            item: item.text,
+            amount: amtMatch ? amtMatch[1] : "",
+          });
+        }
+      } else if (btn.dataset.jumpYear) {
+        state.scopeYear = btn.dataset.jumpYear;
+        state.scopeMonth = "";
+        switchTab("overview");
+        await refreshAll();
+      } else if (btn.dataset.editYear) {
+        const y = (state.data.years || []).find((x) => String(x.year) === btn.dataset.editYear);
+        if (y) openYearModal(y);
+      } else if (btn.dataset.deleteYear) {
+        await api(`/api/years/${encodeURIComponent(btn.dataset.deleteYear)}`, { method: "DELETE" });
+        showToast(`Deleted year ${btn.dataset.deleteYear}.`);
+        await refreshAll();
+      } else if (btn.dataset.jumpMonth) {
+        state.scopeMonth = btn.dataset.jumpMonth;
+        state.scopeYear = state.scopeMonth.slice(0, 4);
+        switchTab("overview");
+        await refreshAll();
+      } else if (btn.dataset.editMonth) {
+        const m = (state.data.months || []).find((x) => x.key === btn.dataset.editMonth);
+        if (m) openMonthModal(m);
+      } else if (btn.dataset.deleteMonth) {
+        await api(`/api/months/${encodeURIComponent(btn.dataset.deleteMonth)}`, { method: "DELETE" });
+        showToast(`Deleted month ${btn.dataset.deleteMonth}.`);
+        await refreshAll();
+      } else if (btn.dataset.removeMetaField) {
+        await api("/api/metadata", {
+          method: "DELETE",
+          body: JSON.stringify({ field: btn.dataset.removeMetaField, value: btn.dataset.removeMetaVal }),
+        });
+        showToast(`Removed '${btn.dataset.removeMetaVal}'.`);
+        await refreshAll();
+      } else if (btn.dataset.restoreType) {
+        const t = btn.dataset.restoreType;
+        const id = btn.dataset.restoreId;
+        const ep = t === "year" ? `/api/years/${id}/restore` : t === "month" ? `/api/months/${id}/restore` : `/api/expenses/${id}/restore`;
+        await api(ep, { method: "POST" });
+        showToast(`Restored ${t} ${id}.`);
+        await refreshAll();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Delegated Submit for Taxonomy Add Forms
+  document.body.addEventListener("submit", async (e) => {
+    const form = e.target.closest("form[data-add-meta-field]");
+    if (!form) return;
+    e.preventDefault();
+    const input = form.querySelector("input");
+    if (!input.value.trim()) return;
+    try {
+      await api("/api/metadata", {
+        method: "POST",
+        body: JSON.stringify({ field: form.dataset.addMetaField, value: input.value.trim() }),
+      });
+      input.value = "";
+      showToast("Added custom option.");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+wireEvents();
+refreshAll();

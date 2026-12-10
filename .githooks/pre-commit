@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Git pre-commit guard for the PUBLIC FAINA app repo (blocks private data/ and secrets)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+FORBIDDEN_FILES = {".faina-device.json", ".env", "credentials.json", "token.json"}
+
+
+def main() -> int:
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+
+    errors: list[str] = []
+    for raw in staged:
+        f = raw.strip().replace("\\", "/")
+        if not f:
+            continue
+        name = Path(f).name
+        if f == "data" or f.startswith("data/"):
+            errors.append(
+                f"Blocked personal financial data from public app commit: {f} "
+                "(personal data syncs via `faina update` inside data/'s private repo)."
+            )
+        elif name in FORBIDDEN_FILES or name.startswith(".env."):
+            errors.append(f"Blocked secret/local file from commit: {f}")
+
+    if errors:
+        print("FAINA public app pre-commit check FAILED:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
