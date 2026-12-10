@@ -160,9 +160,11 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     sym = all_sum.get("currency_symbol", "₱")
     print(header("Status", f"Device: {dev['device_id']} ({dev['platform']})"))
+    app_url = app_info.get("remote_url") or ""
+    data_url = sync_info.get("remote_url") or ""
     data_git_str = (
         f"branch={sync_info['branch']} · dirty={sync_info['dirty']} · "
-        f"ahead={sync_info['ahead']} · behind={sync_info['behind']} · private-remote={'yes' if sync_info['has_origin'] else 'no (local only)'}"
+        f"ahead={sync_info['ahead']} · behind={sync_info['behind']}"
         if sync_info["is_git_repo"]
         else "not initialized"
     )
@@ -171,11 +173,29 @@ def cmd_status(args: argparse.Namespace) -> int:
         if app_info["is_git_repo"]
         else "not a git repo"
     )
-    print(f"  Data Vault:   {data_git_str}")
     print(f"  App Repo:     {app_git_str}")
+    print(f"  App Remote:   {paint(app_url, Style.CYAN) if app_url else paint('not configured', Style.GRAY)}")
+    print(f"  Data Vault:   {data_git_str}")
+    print(
+        f"  Data Remote:  "
+        + (
+            paint(data_url, Style.CYAN)
+            if data_url
+            else paint("local only (connect via: faina connect-data --gh)", Style.GRAY)
+        )
+    )
     print(f"  Overall:      {paint(fmt_money(all_sum['total_amount'], sym), Style.BOLD)} ({all_sum['count']} expenses)")
     print(f"  {active_month}:      {paint(fmt_money(month_sum['total_amount'], sym), Style.BOLD, Style.EMBER)} ({month_sum['count']} expenses)")
     print(f"  Quick List:   {paint(str(len(pending)), Style.BOLD, Style.EMBER if pending else Style.GRAY)} pending item(s)")
+    if app_url:
+        clone_cmd = (
+            f"git clone {app_url} ~/faina && cd ~/faina && ./setup.sh --data-repo {data_url}"
+            if data_url
+            else f"git clone {app_url} ~/faina && cd ~/faina && ./setup.sh --gh"
+        )
+        print()
+        print(f"  {paint('Clone on another device:', Style.BOLD)}")
+        print(f"    {paint(clone_cmd, Style.DIM)}")
     return 0
 
 
