@@ -318,6 +318,21 @@ def ensure_data_repo_initialized(root: str | Path | None = None) -> Path:
     return data_repo
 
 
+def _changed_files(repo: Path) -> list[str]:
+    rc, out, _ = _run_git(repo, ["status", "--porcelain"])
+    if rc != 0 or not out:
+        return []
+    files: list[str] = []
+    for raw_line in out.splitlines():
+        parts = raw_line.strip().split(None, 1)
+        if len(parts) == 2:
+            path_part = parts[1].strip()
+            if " -> " in path_part:
+                path_part = path_part.split(" -> ", 1)[1].strip()
+            files.append(path_part.strip('"'))
+    return files
+
+
 def get_sync_status(root: str | Path | None = None) -> dict[str, Any]:
     """Fast local Git sync inspection for the nested private `data/` repo."""
     paths = get_paths(root)
@@ -329,13 +344,17 @@ def get_sync_status(root: str | Path | None = None) -> dict[str, Any]:
             "remote_url": "",
             "branch": None,
             "dirty": False,
+            "changed_files": [],
             "ahead": 0,
             "behind": 0,
+            "needs_update": False,
+            "needs_pull": False,
         }
 
     branch = _current_branch(data_repo)
     orig = _origin_url(data_repo)
-    dirty = _is_dirty(data_repo)
+    changed = _changed_files(data_repo)
+    dirty = bool(changed)
     ahead = 0
     behind = 0
     if orig and _has_commits(data_repo):
@@ -352,8 +371,11 @@ def get_sync_status(root: str | Path | None = None) -> dict[str, Any]:
         "remote_url": orig,
         "branch": branch,
         "dirty": dirty,
+        "changed_files": changed,
         "ahead": ahead,
         "behind": behind,
+        "needs_update": bool(dirty or ahead > 0),
+        "needs_pull": bool(behind > 0),
     }
 
 

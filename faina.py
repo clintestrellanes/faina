@@ -187,6 +187,27 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"  Overall:      {paint(fmt_money(all_sum['total_amount'], sym), Style.BOLD)} ({all_sum['count']} expenses)")
     print(f"  {active_month}:      {paint(fmt_money(month_sum['total_amount'], sym), Style.BOLD, Style.EMBER)} ({month_sum['count']} expenses)")
     print(f"  Quick List:   {paint(str(len(pending)), Style.BOLD, Style.EMBER if pending else Style.GRAY)} pending item(s)")
+
+    # Clear, unmistakable sync change alert
+    changed = sync_info.get("changed_files") or []
+    ahead = int(sync_info.get("ahead") or 0)
+    behind = int(sync_info.get("behind") or 0)
+    print()
+    if changed or ahead > 0:
+        print(f"  {paint('! Unsynced changes in data/ — ready to push:', Style.BOLD, Style.YELLOW)}")
+        if changed:
+            print(f"    Changed:    {paint(', '.join(changed), Style.WHITE)}")
+        if ahead > 0:
+            print(f"    Unpushed:   {paint(f'{ahead} local commit(s) ahead of origin', Style.WHITE)}")
+        print(f"    Action:     {paint('faina update \"your commit message\"', Style.BOLD, Style.EMBER)}")
+    elif behind > 0:
+        print(f"  {paint(f'! Remote data/ has {behind} newer commit(s).', Style.BOLD, Style.YELLOW)}")
+        print(f"    Action:     {paint('faina startup', Style.BOLD, Style.EMBER)}")
+    elif data_url:
+        print(f"  {paint('✓ No pending data changes (clean & synced with GitHub).', Style.GREEN)}")
+    else:
+        print(f"  {paint('✓ No pending data changes (local-only vault).', Style.GREEN)}")
+
     if app_url:
         clone_cmd = (
             f"git clone {app_url} ~/faina && cd ~/faina && ./setup.sh --data-repo {data_url}"
