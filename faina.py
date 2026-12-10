@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.audit import read_audit_entries
 from core.config import get_device_config, get_paths, local_today_iso
+from core.gh_wizard import run_gh_data_wizard
 from core.inbox import InboxStore
 from core.models import parse_month_key
 from core.store import LedgerStore
@@ -179,7 +180,14 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_connect_data(args: argparse.Namespace) -> int:
-    res = connect_data_repo(args.url, timeout=args.timeout)
+    if args.gh or not args.url:
+        if not args.gh and not args.url:
+            print(paint("Specify a private repo URL or pass --gh for automatic GitHub CLI setup.", Style.RED))
+            return 1
+        res = run_gh_data_wizard(repo_name=args.repo)
+    else:
+        res = connect_data_repo(args.url, timeout=args.timeout)
+
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("ok") else 1
@@ -704,9 +712,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_stat.add_argument("--json", action="store_true")
     p_stat.set_defaults(func=cmd_status)
 
-    # connect-data (attach private GitHub repo to data/)
+    # connect-data (attach private GitHub repo to data/, manually or via gh CLI)
     p_cd = sub.add_parser("connect-data")
-    p_cd.add_argument("url", help="Private GitHub repository URL for your personal data/ vault")
+    p_cd.add_argument("url", nargs="?", default="", help="Private GitHub repository URL for your personal data/ vault")
+    p_cd.add_argument("--gh", action="store_true", help="Interactive walkthrough using GitHub CLI (gh) to log in & create/link a private repo")
+    p_cd.add_argument("--repo", default="", help="Repo name to use with --gh (default: faina-data)")
     p_cd.add_argument("--timeout", type=int, default=20)
     p_cd.add_argument("--json", action="store_true")
     p_cd.set_defaults(func=cmd_connect_data)
