@@ -432,7 +432,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(15, 16, 17, 0.78);
+  background: rgba(15, 16, 17, 0.84);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   border-bottom: 1px solid var(--hairline);
@@ -442,15 +442,43 @@ body {
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
+  transition: transform 0.22s ease;
+  will-change: transform;
 }
 
-.control-bar-left,
-.control-bar-center,
-.control-bar-right {
+.control-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  order: 1;
+}
+
+.control-bar-center {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  order: 2;
+}
+
+.control-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  order: 3;
+}
+
+.breadcrumb-block {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cta-label-short {
+  display: none;
 }
 
 .stage-container {
@@ -931,6 +959,79 @@ body {
 .chart-stage {
   width: 100%;
   min-height: 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Interactive Chart Readout & Touch Targets (Mobile + Desktop) */
+.chart-readout {
+  background: var(--color-obsidian);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chart-readout-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.chart-readout-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-cyan-signal);
+  flex-shrink: 0;
+}
+
+.chart-readout-date {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-ash);
+}
+
+.chart-readout-val {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-pure);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-readout-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--color-fog);
+}
+
+.chart-readout-hint {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-fog);
+}
+
+.chart-point,
+.chart-bar-group {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.chart-point .chart-dot,
+.chart-bar-group .chart-bar-rect {
+  transition: fill 0.15s ease, r 0.15s ease;
 }
 
 /* Cyan Signal Bars & Budget Track */
@@ -1544,11 +1645,57 @@ body {
   }
 
   .control-bar {
-    padding: 12px 16px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .control-bar.header-hidden {
+    transform: translateY(-105%);
+  }
+
+  .control-bar-left {
+    flex: 1 1 auto;
+    gap: 8px;
+    order: 1;
+  }
+
+  .control-bar-right {
+    flex: 0 0 auto;
+    gap: 6px;
+    order: 2;
+  }
+
+  /* Toggleable scope controls drawer on mobile (collapsed by default) */
+  .control-bar-center {
+    display: none;
+    flex-basis: 100%;
+    order: 3;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline);
+    gap: 6px;
+  }
+
+  .control-bar.controls-open .control-bar-center {
+    display: flex;
+  }
+
+  .control-bar.controls-open .control-bar-center.hidden {
+    display: none;
+  }
+
+  .control-bar .glass-btn {
+    padding: 6px 10px;
+    font-size: 10.5px;
+  }
+
+  .control-bar .primary-cta {
+    padding: 6px 12px;
+    font-size: 12.5px;
+    gap: 6px;
   }
 
   .stage-container {
-    padding: 20px 16px 56px;
+    padding: 16px 14px 56px;
   }
 
   .analytics-grid {
@@ -1567,6 +1714,27 @@ body {
 @media (max-width: 600px) {
   .desktop-hide-sm {
     display: none;
+  }
+
+  .cta-label-full,
+  .control-bar .cta-arrow {
+    display: none;
+  }
+
+  .cta-label-short {
+    display: inline;
+  }
+
+  .control-bar .ctrl-select {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+
+  .control-bar .scope-pill {
+    padding: 6px 10px;
+    font-size: 10px;
   }
 
   .hero-band {

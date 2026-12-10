@@ -350,14 +350,26 @@ function renderOverview() {
   if (state.scopeMonth) {
     document.getElementById("trend-chart-title").textContent = `Daily spend · ${state.scopeMonth}`;
     document.getElementById("trend-chart-meta").textContent = `${s.by_date.length} ACTIVE DAY(S)`;
-    renderCyanLineChart("chart-trend", s.by_date.map((r) => ({ label: r.date.slice(8), full: r.date, value: r.total })), sym);
+    renderCyanLineChart(
+      "chart-trend",
+      s.by_date.map((r) => ({ label: r.date.slice(8), full: r.date, value: r.total, count: r.count })),
+      sym
+    );
   } else {
     document.getElementById("trend-chart-title").textContent = state.scopeYear ? `Monthly trajectory · ${state.scopeYear}` : "Monthly trajectory";
     document.getElementById("trend-chart-meta").textContent = `${s.by_month.length} MONTH(S)`;
-    renderCyanLineChart("chart-trend", s.by_month.map((r) => ({ label: r.key.slice(2), full: r.label, value: r.total })), sym);
+    renderCyanLineChart(
+      "chart-trend",
+      s.by_month.map((r) => ({ label: r.key.slice(2), full: r.label, value: r.total, count: r.count })),
+      sym
+    );
   }
 
-  renderCyanBarChart("chart-weekdays", (s.by_day_of_week || []).map((r) => ({ label: r.short, full: r.label, value: r.total })), sym);
+  renderCyanBarChart(
+    "chart-weekdays",
+    (s.by_day_of_week || []).map((r) => ({ label: r.short, full: r.label, value: r.total, count: r.count })),
+    sym
+  );
   renderSignalBars("chart-categories", s.by_category, sym);
   renderSignalBars("chart-payments", s.by_payment_method, sym);
   renderSignalBars("chart-types", s.by_type_mode, sym);
@@ -382,7 +394,7 @@ function renderOverview() {
   }
 }
 
-/* Cyan Signal (#00b3dd) Line + Dot Trajectory Chart */
+/* Cyan Signal (#00b3dd) Interactive Line + Dot Trajectory Chart (Pressable on Mobile) */
 function renderCyanLineChart(containerId, items, sym) {
   const el = document.getElementById(containerId);
   if (!items || !items.length || items.every((i) => i.value === 0)) {
@@ -390,10 +402,10 @@ function renderCyanLineChart(containerId, items, sym) {
     return;
   }
   const w = Math.max(480, items.length * 64);
-  const h = 190;
-  const padL = 18;
-  const padR = 18;
-  const padT = 22;
+  const h = 196;
+  const padL = 22;
+  const padR = 22;
+  const padT = 24;
   const padB = 30;
   const chartW = w - padL - padR;
   const chartH = h - padT - padB;
@@ -402,9 +414,11 @@ function renderCyanLineChart(containerId, items, sym) {
   const pts = items.map((item, idx) => {
     const x = items.length === 1 ? padL + chartW / 2 : padL + (idx / (items.length - 1)) * chartW;
     const y = padT + chartH - (item.value / maxVal) * chartH;
-    return { ...item, x, y };
+    return { ...item, idx, x, y };
   });
 
+  const defaultIdx = pts.length - 1;
+  const initPt = pts[defaultIdx];
   const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const baselineY = padT + chartH;
   const areaPath = pts.length > 1
@@ -417,25 +431,80 @@ function renderCyanLineChart(containerId, items, sym) {
   }).join("");
 
   const dots = pts.map((p) => `
-    <g>
+    <g class="chart-point" data-idx="${p.idx}" tabindex="0" role="button" aria-label="${esc(p.full)}: ${fmtMoney(p.value, sym)}">
       <title>${esc(p.full)}: ${fmtMoney(p.value, sym)}</title>
-      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#00b3dd" stroke="#2e2e2e" stroke-width="2" />
-      <text x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="#9f9fa0">${esc(p.label)}</text>
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="20" fill="transparent" />
+      <circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.idx === defaultIdx ? "6" : "4.5"}" fill="${p.idx === defaultIdx ? "#ffffff" : "#00b3dd"}" stroke="${p.idx === defaultIdx ? "#00b3dd" : "#2e2e2e"}" stroke-width="2.2" />
+      <text class="chart-x-label" x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="${p.idx === defaultIdx ? "#ffffff" : "#9f9fa0"}">${esc(p.label)}</text>
     </g>
   `).join("");
 
+  const countText = (pt) => (pt.count !== undefined ? `${pt.count} txn${pt.count === 1 ? "" : "s"}` : "");
+
   el.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:200px;display:block">
+    <div class="chart-readout">
+      <div class="chart-readout-main">
+        <span class="chart-readout-dot"></span>
+        <span class="chart-readout-date" data-ro-date>${esc(initPt.full)}</span>
+        <span class="chart-readout-val" data-ro-val>${fmtMoney(initPt.value, sym)}</span>
+        <span class="chart-readout-count" data-ro-count>${esc(countText(initPt))}</span>
+      </div>
+      <span class="chart-readout-hint">TAP POINT</span>
+    </div>
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:204px;display:block;touch-action:manipulation">
       ${gridLines}
       <line x1="${padL}" y1="${baselineY}" x2="${w - padR}" y2="${baselineY}" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+      <line class="chart-guide" x1="${initPt.x.toFixed(1)}" y1="${padT}" x2="${initPt.x.toFixed(1)}" y2="${baselineY}" stroke="rgba(0,179,221,0.45)" stroke-width="1" stroke-dasharray="3 3" />
       ${areaPath ? `<path d="${areaPath}" fill="rgba(0,179,221,0.12)" />` : ""}
       ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#00b3dd" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />` : ""}
+      <circle class="chart-active-ring" cx="${initPt.x.toFixed(1)}" cy="${initPt.y.toFixed(1)}" r="10.5" fill="rgba(0,179,221,0.22)" pointer-events="none" />
       ${dots}
     </svg>
   `;
+
+  const roDate = el.querySelector("[data-ro-date]");
+  const roVal = el.querySelector("[data-ro-val]");
+  const roCount = el.querySelector("[data-ro-count]");
+  const guide = el.querySelector(".chart-guide");
+  const ring = el.querySelector(".chart-active-ring");
+  const pointEls = el.querySelectorAll(".chart-point");
+
+  const selectPoint = (idx) => {
+    const pt = pts[idx];
+    if (!pt) return;
+    roDate.textContent = pt.full;
+    roVal.textContent = fmtMoney(pt.value, sym);
+    roCount.textContent = countText(pt);
+    guide.setAttribute("x1", pt.x.toFixed(1));
+    guide.setAttribute("x2", pt.x.toFixed(1));
+    ring.setAttribute("cx", pt.x.toFixed(1));
+    ring.setAttribute("cy", pt.y.toFixed(1));
+    pointEls.forEach((g) => {
+      const active = Number(g.dataset.idx) === idx;
+      const dot = g.querySelector(".chart-dot");
+      const lbl = g.querySelector(".chart-x-label");
+      dot.setAttribute("r", active ? "6" : "4.5");
+      dot.setAttribute("fill", active ? "#ffffff" : "#00b3dd");
+      dot.setAttribute("stroke", active ? "#00b3dd" : "#2e2e2e");
+      lbl.setAttribute("fill", active ? "#ffffff" : "#9f9fa0");
+    });
+  };
+
+  pointEls.forEach((g) => {
+    const idx = Number(g.dataset.idx);
+    g.addEventListener("pointerdown", () => selectPoint(idx));
+    g.addEventListener("click", () => selectPoint(idx));
+    g.addEventListener("mouseenter", () => selectPoint(idx));
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectPoint(idx);
+      }
+    });
+  });
 }
 
-/* Cyan Signal (#00b3dd) Vertical Bar Chart for Day of the Week */
+/* Cyan Signal (#00b3dd) Interactive Vertical Bar Chart for Day of the Week (Pressable on Mobile) */
 function renderCyanBarChart(containerId, items, sym) {
   const el = document.getElementById(containerId);
   if (!items || !items.length || items.every((i) => i.value === 0)) {
@@ -450,28 +519,73 @@ function renderCyanBarChart(containerId, items, sym) {
   const maxVal = Math.max(...items.map((i) => i.value), 1);
   const step = (w - 24) / items.length;
   const barW = Math.min(30, step - 12);
+  const peakIdx = Math.max(0, items.findIndex((i) => i.value === maxVal));
+  const initItem = items[peakIdx];
+  const countText = (it) => (it.count !== undefined ? `${it.count} txn${it.count === 1 ? "" : "s"}` : "");
 
   const bars = items.map((item, idx) => {
     const bh = item.value > 0 ? Math.max(4, (item.value / maxVal) * chartH) : 2;
     const x = 12 + idx * step + (step - barW) / 2;
     const y = padT + (chartH - bh);
-    const isPeak = item.value === maxVal && item.value > 0;
-    const fill = isPeak ? "#00b3dd" : "rgba(255,255,255,0.22)";
+    const hitX = 12 + idx * step;
+    const isSel = idx === peakIdx;
+    const fill = isSel ? "#00b3dd" : "rgba(255,255,255,0.22)";
     return `
-      <g>
+      <g class="chart-bar-group" data-idx="${idx}" tabindex="0" role="button" aria-label="${esc(item.full)}: ${fmtMoney(item.value, sym)}">
         <title>${esc(item.full)}: ${fmtMoney(item.value, sym)}</title>
-        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${fill}" />
-        <text x="${(x + barW / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="#9f9fa0">${esc(item.label.toUpperCase())}</text>
+        <rect x="${hitX.toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${h}" fill="transparent" />
+        <rect class="chart-bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${fill}" />
+        <text class="chart-bar-label" x="${(x + barW / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="${isSel ? "#ffffff" : "#9f9fa0"}">${esc(item.label.toUpperCase())}</text>
       </g>
     `;
   }).join("");
 
   el.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:196px;display:block">
+    <div class="chart-readout">
+      <div class="chart-readout-main">
+        <span class="chart-readout-dot"></span>
+        <span class="chart-readout-date" data-ro-date>${esc(initItem.full)}</span>
+        <span class="chart-readout-val" data-ro-val>${fmtMoney(initItem.value, sym)}</span>
+        <span class="chart-readout-count" data-ro-count>${esc(countText(initItem))}</span>
+      </div>
+      <span class="chart-readout-hint">TAP BAR</span>
+    </div>
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:196px;display:block;touch-action:manipulation">
       <line x1="10" y1="${padT + chartH}" x2="${w - 10}" y2="${padT + chartH}" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
       ${bars}
     </svg>
   `;
+
+  const roDate = el.querySelector("[data-ro-date]");
+  const roVal = el.querySelector("[data-ro-val]");
+  const roCount = el.querySelector("[data-ro-count]");
+  const barEls = el.querySelectorAll(".chart-bar-group");
+
+  const selectBar = (idx) => {
+    const it = items[idx];
+    if (!it) return;
+    roDate.textContent = it.full;
+    roVal.textContent = fmtMoney(it.value, sym);
+    roCount.textContent = countText(it);
+    barEls.forEach((g) => {
+      const active = Number(g.dataset.idx) === idx;
+      g.querySelector(".chart-bar-rect").setAttribute("fill", active ? "#00b3dd" : "rgba(255,255,255,0.22)");
+      g.querySelector(".chart-bar-label").setAttribute("fill", active ? "#ffffff" : "#9f9fa0");
+    });
+  };
+
+  barEls.forEach((g) => {
+    const idx = Number(g.dataset.idx);
+    g.addEventListener("pointerdown", () => selectBar(idx));
+    g.addEventListener("click", () => selectBar(idx));
+    g.addEventListener("mouseenter", () => selectBar(idx));
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectBar(idx);
+      }
+    });
+  });
 }
 
 function renderSignalBars(containerId, rows, sym) {
@@ -716,11 +830,23 @@ function openMonthModal(existing = null) {
   openModal("modal-month");
 }
 
+function setMobileControlsOpen(open) {
+  const bar = document.getElementById("control-bar");
+  const toggleBtn = document.getElementById("btn-toggle-controls");
+  bar.classList.toggle("controls-open", open);
+  toggleBtn.setAttribute("aria-expanded", String(open));
+  toggleBtn.innerHTML = open ? "<span>▴ Period</span>" : "<span>▾ Period</span>";
+}
+
 function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".side-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
-  document.getElementById("scope-bar").classList.toggle("hidden", tab === "inbox" || tab === "sets" || tab === "audit");
+  const hideScope = tab === "inbox" || tab === "sets" || tab === "audit";
+  document.getElementById("scope-bar").classList.toggle("hidden", hideScope);
+  document.getElementById("btn-toggle-controls").classList.toggle("hidden", hideScope);
+  if (hideScope) setMobileControlsOpen(false);
+  document.getElementById("control-bar").classList.remove("header-hidden");
   const scopeLabel = state.scopeMonth || state.scopeYear || "ALL-TIME";
   document.getElementById("active-breadcrumb").textContent = `${TAB_TITLES[tab] || "FAINA"} · ${scopeLabel}`;
   closeSidebar();
@@ -753,6 +879,46 @@ function wireEvents() {
   document.getElementById("btn-open-sidebar").addEventListener("click", openSidebar);
   document.getElementById("btn-close-sidebar").addEventListener("click", closeSidebar);
   document.getElementById("drawer-backdrop").addEventListener("click", closeSidebar);
+
+  // Mobile toggleable Period Controls + Auto-Hide Header on Scroll Down / Show on Scroll Up
+  document.getElementById("btn-toggle-controls").addEventListener("click", () => {
+    const bar = document.getElementById("control-bar");
+    setMobileControlsOpen(!bar.classList.contains("controls-open"));
+  });
+
+  let lastScrollY = window.scrollY || 0;
+  let scrollTicking = false;
+  window.addEventListener("scroll", () => {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    window.requestAnimationFrame(() => {
+      const bar = document.getElementById("control-bar");
+      const currentY = window.scrollY || 0;
+      const isMobile = window.innerWidth <= 920;
+
+      if (!isMobile || currentY <= 44) {
+        bar.classList.remove("header-hidden");
+      } else {
+        const delta = currentY - lastScrollY;
+        if (delta > 8 && currentY > 64) {
+          bar.classList.add("header-hidden");
+          if (bar.classList.contains("controls-open")) setMobileControlsOpen(false);
+        } else if (delta < -6) {
+          bar.classList.remove("header-hidden");
+        }
+      }
+      lastScrollY = Math.max(0, currentY);
+      scrollTicking = false;
+    });
+  }, { passive: true });
+
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 920) {
+      const bar = document.getElementById("control-bar");
+      bar.classList.remove("header-hidden");
+      setMobileControlsOpen(false);
+    }
+  });
 
   document.getElementById("btn-goto-inbox").addEventListener("click", () => switchTab("inbox"));
   document.getElementById("btn-goto-expenses").addEventListener("click", () => switchTab("expenses"));
