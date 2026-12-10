@@ -702,6 +702,28 @@
     </div>
   </div>
 
+  <!-- MODAL: UNIVERSAL CRUD CONFIRMATION -->
+  <div class="modal-backdrop confirm-backdrop hidden" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card confirm-card">
+      <div class="modal-head">
+        <div>
+          <span class="mono-label" id="confirm-eyebrow">CONFIRM ACTION</span>
+          <h3 class="modal-serif" id="confirm-title">Proceed?</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-confirm-close" aria-label="Cancel">✕</button>
+      </div>
+      <p class="confirm-message" id="confirm-message"></p>
+      <div class="confirm-summary hidden" id="confirm-details"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" id="btn-confirm-cancel">Cancel</button>
+        <button type="button" class="primary-cta" id="btn-confirm-ok">
+          <span id="confirm-ok-label">Confirm</span>
+          <span class="cta-arrow" aria-hidden="true">→</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 

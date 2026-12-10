@@ -77,6 +77,49 @@ function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
 }
 
+let activeConfirmResolver = null;
+
+function resolveConfirm(result) {
+  if (!activeConfirmResolver) return;
+  const finish = activeConfirmResolver;
+  activeConfirmResolver = null;
+  closeModal("modal-confirm");
+  finish(Boolean(result));
+}
+
+function confirmAction({ eyebrow = "CONFIRM ACTION", title = "Confirm changes?", message = "", details = [], confirmLabel = "Confirm" } = {}) {
+  if (activeConfirmResolver) {
+    resolveConfirm(false);
+  }
+  document.getElementById("confirm-eyebrow").textContent = eyebrow;
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-message").textContent = message;
+  document.getElementById("confirm-ok-label").textContent = confirmLabel;
+
+  const detailsEl = document.getElementById("confirm-details");
+  const validDetails = (details || []).filter((pair) => pair && pair[1] !== undefined && pair[1] !== null && String(pair[1]).trim() !== "");
+  if (validDetails.length) {
+    detailsEl.innerHTML = validDetails.map(([k, v]) => `
+      <div class="confirm-row">
+        <span class="confirm-row-key">${esc(k)}</span>
+        <span class="confirm-row-val">${esc(v)}</span>
+      </div>
+    `).join("");
+    detailsEl.classList.remove("hidden");
+  } else {
+    detailsEl.innerHTML = "";
+    detailsEl.classList.add("hidden");
+  }
+
+  openModal("modal-confirm");
+  const okBtn = document.getElementById("btn-confirm-ok");
+  setTimeout(() => okBtn.focus(), 0);
+
+  return new Promise((resolve) => {
+    activeConfirmResolver = resolve;
+  });
+}
+
 function openSidebar() {
   document.getElementById("sidebar").classList.add("open");
   document.getElementById("drawer-backdrop").classList.remove("hidden");
@@ -757,13 +800,37 @@ function wireEvents() {
     refreshAll();
   });
 
+  // Universal Confirmation Modal Controls
+  document.getElementById("btn-confirm-ok").addEventListener("click", () => resolveConfirm(true));
+  document.getElementById("btn-confirm-cancel").addEventListener("click", () => resolveConfirm(false));
+  document.getElementById("btn-confirm-close").addEventListener("click", () => resolveConfirm(false));
+  document.getElementById("modal-confirm").addEventListener("click", (e) => {
+    if (e.target.id === "modal-confirm") resolveConfirm(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!activeConfirmResolver) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      resolveConfirm(false);
+    }
+  });
+
   // AI Quick Capture Bar
   document.getElementById("quick-strip-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = document.getElementById("quick-strip-input");
-    if (!input.value.trim()) return;
+    const rawText = input.value.trim();
+    if (!rawText) return;
+    const ok = await confirmAction({
+      eyebrow: "QUICK LIST · CREATE",
+      title: "Save to Quick List?",
+      message: "This raw expense entry will be saved to your Quick Expense List.",
+      details: [["Entry", rawText]],
+      confirmLabel: "Save to List",
+    });
+    if (!ok) return;
     try {
-      await api("/api/inbox", { method: "POST", body: JSON.stringify({ text: input.value, split_lines: true }) });
+      await api("/api/inbox", { method: "POST", body: JSON.stringify({ text: rawText, split_lines: true }) });
       input.value = "";
       showToast("Saved to Quick Expense List.");
       await refreshAll();
@@ -781,6 +848,21 @@ function wireEvents() {
     const context = ctxInput.value.trim();
     if (!rawText && !context) return;
     const splitLines = document.getElementById("inbox-split-lines").checked;
+    const linesCount = rawText ? (splitLines ? rawText.split(/\r?\n/).filter((l) => l.trim()).length : 1) : 0;
+    const ok = await confirmAction({
+      eyebrow: linesCount > 0 ? "QUICK LIST · CREATE" : "AI MESSAGE · UPDATE",
+      title: linesCount > 0 ? `Save ${linesCount} item(s) to Quick List?` : "Save pinned AI message?",
+      message: linesCount > 0
+        ? "These raw items will be queued for manual editing, conversion, or Antigravity digest."
+        : "This message will be pinned above your pending Quick List for Antigravity.",
+      details: [
+        linesCount > 0 ? ["Items", `${linesCount} line(s)`] : null,
+        context ? ["AI Context", context] : null,
+        linesCount > 0 ? ["Preview", rawText.split(/\r?\n/)[0].slice(0, 64)] : null,
+      ],
+      confirmLabel: "Save",
+    });
+    if (!ok) return;
     try {
       const res = await api("/api/inbox", {
         method: "POST",
@@ -808,6 +890,15 @@ function wireEvents() {
   });
 
   document.getElementById("btn-clear-ai-message").addEventListener("click", async () => {
+    const cur = (state.data?.inbox_ai_message?.text) || "";
+    const ok = await confirmAction({
+      eyebrow: "AI MESSAGE · DELETE",
+      title: "Clear pinned AI message?",
+      message: "This removes the pinned message for Antigravity from your pending Quick List.",
+      details: [["Current Message", cur]],
+      confirmLabel: "Clear Message",
+    });
+    if (!ok) return;
     try {
       await api("/api/inbox/message", { method: "DELETE" });
       showToast("Cleared pinned AI message.");
@@ -818,7 +909,15 @@ function wireEvents() {
   });
 
   document.getElementById("btn-clear-inbox").addEventListener("click", async () => {
-    if (!confirm("Clear all items from the Quick Expense List?")) return;
+    const count = (state.data?.inbox || []).length;
+    const ok = await confirmAction({
+      eyebrow: "QUICK LIST · CLEAR ALL",
+      title: "Clear entire Quick Expense List?",
+      message: "All pending list items and any pinned AI message will be removed and logged to the audit trail.",
+      details: [["Pending Items", `${count} item(s)`]],
+      confirmLabel: "Clear All",
+    });
+    if (!ok) return;
     try {
       await api("/api/inbox", { method: "DELETE" });
       showToast("Quick Expense List cleared.");
@@ -862,6 +961,7 @@ function wireEvents() {
     e.preventDefault();
     const id = document.getElementById("exp-id").value;
     const convertId = document.getElementById("exp-convert-inbox-id").value;
+    const sym = state.data?.currency_symbol || "₱";
     const payload = {
       date: document.getElementById("exp-date").value,
       item: document.getElementById("exp-item").value,
@@ -871,6 +971,26 @@ function wireEvents() {
       payment_method: document.getElementById("exp-payment").value,
       notes: document.getElementById("exp-notes").value,
     };
+    const ok = await confirmAction({
+      eyebrow: id ? "EXPENSE · UPDATE" : convertId ? "QUICK LIST · CONVERT" : "EXPENSE · CREATE",
+      title: id ? "Save changes to expense?" : convertId ? "Convert & save expense?" : "Add this expense?",
+      message: convertId
+        ? "This creates the structured expense below and removes the raw item from your Quick List."
+        : id
+          ? "The updated values will be saved and recorded in the audit log."
+          : "This expense will be added to your ledger and recorded in the audit log.",
+      details: [
+        ["Date", `${payload.date} (${computeDayName(payload.date)})`],
+        ["Item", payload.item],
+        ["Amount", fmtMoney(payload.amount, sym)],
+        ["Category", payload.category],
+        ["Type / Mode", payload.type_mode],
+        ["Payment", payload.payment_method],
+        payload.notes ? ["Notes", payload.notes] : null,
+      ],
+      confirmLabel: id ? "Update Expense" : convertId ? "Convert & Save" : "Add Expense",
+    });
+    if (!ok) return;
     try {
       if (id) {
         await api(`/api/expenses/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -893,11 +1013,24 @@ function wireEvents() {
   document.getElementById("form-year").addEventListener("submit", async (e) => {
     e.preventDefault();
     const editYear = document.getElementById("year-edit-mode").value;
+    const sym = state.data?.currency_symbol || "₱";
     const payload = {
       year: Number(document.getElementById("year-input").value),
       annual_budget: document.getElementById("year-budget-input").value || null,
       notes: document.getElementById("year-notes-input").value,
     };
+    const ok = await confirmAction({
+      eyebrow: editYear ? "YEAR SET · UPDATE" : "YEAR SET · CREATE",
+      title: editYear ? `Update year ${editYear}?` : `Create year set ${payload.year}?`,
+      message: "Confirm saving these annual period settings.",
+      details: [
+        ["Year", String(payload.year)],
+        ["Annual Budget", payload.annual_budget !== null ? fmtMoney(payload.annual_budget, sym) : "None"],
+        payload.notes ? ["Notes", payload.notes] : null,
+      ],
+      confirmLabel: editYear ? "Update Year" : "Create Year",
+    });
+    if (!ok) return;
     try {
       if (editYear) {
         await api(`/api/years/${encodeURIComponent(editYear)}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -917,12 +1050,26 @@ function wireEvents() {
   document.getElementById("form-month").addEventListener("submit", async (e) => {
     e.preventDefault();
     const editKey = document.getElementById("month-edit-key").value;
+    const sym = state.data?.currency_symbol || "₱";
     const payload = {
       year: Number(document.getElementById("month-year-input").value),
       month: Number(document.getElementById("month-num-input").value),
       budget_limit: document.getElementById("month-budget-input").value || null,
       notes: document.getElementById("month-notes-input").value,
     };
+    const monthKeyLabel = editKey || `${payload.year}-${String(payload.month).padStart(2, "0")}`;
+    const ok = await confirmAction({
+      eyebrow: editKey ? "MONTH SET · UPDATE" : "MONTH SET · CREATE",
+      title: editKey ? `Update month ${monthKeyLabel}?` : `Create month set ${monthKeyLabel}?`,
+      message: "Confirm saving these monthly period settings.",
+      details: [
+        ["Month", monthKeyLabel],
+        ["Budget Limit", payload.budget_limit !== null ? fmtMoney(payload.budget_limit, sym) : "None"],
+        payload.notes ? ["Notes", payload.notes] : null,
+      ],
+      confirmLabel: editKey ? "Update Month" : "Create Month",
+    });
+    if (!ok) return;
     try {
       if (editKey) {
         await api(`/api/months/${encodeURIComponent(editKey)}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -944,6 +1091,17 @@ function wireEvents() {
     const id = document.getElementById("inbox-edit-id").value;
     const text = document.getElementById("inbox-edit-text").value;
     const context = document.getElementById("inbox-edit-context").value;
+    const ok = await confirmAction({
+      eyebrow: "QUICK LIST · UPDATE",
+      title: "Update pending list item?",
+      message: "Confirm saving the updated raw text and AI context.",
+      details: [
+        ["Text", text],
+        context ? ["AI Context", context] : null,
+      ],
+      confirmLabel: "Save Changes",
+    });
+    if (!ok) return;
     try {
       await api(`/api/inbox/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ text, context }) });
       closeModal("modal-inbox-edit");
@@ -979,6 +1137,15 @@ function wireEvents() {
     e.preventDefault();
     const csv_text = document.getElementById("csv-text-input").value;
     if (!csv_text.trim()) return;
+    const dataRows = Math.max(0, csv_text.trim().split(/\r?\n/).filter((l) => l.trim()).length - 1);
+    const ok = await confirmAction({
+      eyebrow: "LEDGER · BULK IMPORT",
+      title: `Import ~${dataRows} CSV row(s)?`,
+      message: "Duplicates already in your ledger will be skipped automatically.",
+      details: [["Estimated Rows", `${dataRows} expense row(s)`]],
+      confirmLabel: "Import CSV",
+    });
+    if (!ok) return;
     try {
       const res = await api("/api/import/csv", { method: "POST", body: JSON.stringify({ csv_text }) });
       closeModal("modal-csv");
@@ -1025,6 +1192,22 @@ function wireEvents() {
         if (exp) openAddExpenseModal(exp);
       } else if (btn.dataset.deleteExp) {
         const id = btn.dataset.deleteExp;
+        const exp = (state.data.expenses || []).find((x) => x.id === id);
+        const sym = state.data?.currency_symbol || "₱";
+        const ok = await confirmAction({
+          eyebrow: "EXPENSE · DELETE",
+          title: "Delete this expense?",
+          message: "It will be soft-deleted (restorable anytime from Undo or the Audit Log).",
+          details: exp
+            ? [
+                ["Item", exp.item],
+                ["Amount", fmtMoney(exp.amount, sym)],
+                ["Date", `${exp.date} (${exp.day_of_week})`],
+              ]
+            : [["ID", id]],
+          confirmLabel: "Delete Expense",
+        });
+        if (!ok) return;
         await api(`/api/expenses/${encodeURIComponent(id)}`, { method: "DELETE" });
         await refreshAll();
         showToast("Expense deleted.", "Undo", async () => {
@@ -1041,7 +1224,17 @@ function wireEvents() {
           openModal("modal-inbox-edit");
         }
       } else if (btn.dataset.deleteInbox) {
-        await api(`/api/inbox/${encodeURIComponent(btn.dataset.deleteInbox)}`, { method: "DELETE" });
+        const iid = btn.dataset.deleteInbox;
+        const item = (state.data.inbox || []).find((x) => x.id === iid);
+        const ok = await confirmAction({
+          eyebrow: "QUICK LIST · DELETE",
+          title: "Remove pending list item?",
+          message: "This item will be removed from your Quick Expense List.",
+          details: item ? [["Text", item.text], item.context ? ["AI Context", item.context] : null] : [["ID", iid]],
+          confirmLabel: "Remove Item",
+        });
+        if (!ok) return;
+        await api(`/api/inbox/${encodeURIComponent(iid)}`, { method: "DELETE" });
         showToast("Removed from Quick List.");
         await refreshAll();
       } else if (btn.dataset.convertInbox) {
@@ -1063,8 +1256,17 @@ function wireEvents() {
         const y = (state.data.years || []).find((x) => String(x.year) === btn.dataset.editYear);
         if (y) openYearModal(y);
       } else if (btn.dataset.deleteYear) {
-        await api(`/api/years/${encodeURIComponent(btn.dataset.deleteYear)}`, { method: "DELETE" });
-        showToast(`Deleted year ${btn.dataset.deleteYear}.`);
+        const yr = btn.dataset.deleteYear;
+        const ok = await confirmAction({
+          eyebrow: "YEAR SET · DELETE",
+          title: `Delete year set ${yr}?`,
+          message: "Only empty year sets with no active expenses can be deleted (restorable from Audit Log).",
+          details: [["Year", yr]],
+          confirmLabel: "Delete Year",
+        });
+        if (!ok) return;
+        await api(`/api/years/${encodeURIComponent(yr)}`, { method: "DELETE" });
+        showToast(`Deleted year ${yr}.`);
         await refreshAll();
       } else if (btn.dataset.jumpMonth) {
         state.scopeMonth = btn.dataset.jumpMonth;
@@ -1075,19 +1277,52 @@ function wireEvents() {
         const m = (state.data.months || []).find((x) => x.key === btn.dataset.editMonth);
         if (m) openMonthModal(m);
       } else if (btn.dataset.deleteMonth) {
-        await api(`/api/months/${encodeURIComponent(btn.dataset.deleteMonth)}`, { method: "DELETE" });
-        showToast(`Deleted month ${btn.dataset.deleteMonth}.`);
+        const mk = btn.dataset.deleteMonth;
+        const ok = await confirmAction({
+          eyebrow: "MONTH SET · DELETE",
+          title: `Delete month set ${mk}?`,
+          message: "Only empty month sets with no active expenses can be deleted (restorable from Audit Log).",
+          details: [["Month", mk]],
+          confirmLabel: "Delete Month",
+        });
+        if (!ok) return;
+        await api(`/api/months/${encodeURIComponent(mk)}`, { method: "DELETE" });
+        showToast(`Deleted month ${mk}.`);
         await refreshAll();
       } else if (btn.dataset.removeMetaField) {
+        const field = btn.dataset.removeMetaField;
+        const val = btn.dataset.removeMetaVal;
+        const ok = await confirmAction({
+          eyebrow: "TAXONOMY · DELETE",
+          title: `Remove '${val}'?`,
+          message: "Existing expenses keeping this label will not be altered, only future dropdown suggestions.",
+          details: [
+            ["List", field.replace("_", " ")],
+            ["Option", val],
+          ],
+          confirmLabel: "Remove Option",
+        });
+        if (!ok) return;
         await api("/api/metadata", {
           method: "DELETE",
-          body: JSON.stringify({ field: btn.dataset.removeMetaField, value: btn.dataset.removeMetaVal }),
+          body: JSON.stringify({ field, value: val }),
         });
-        showToast(`Removed '${btn.dataset.removeMetaVal}'.`);
+        showToast(`Removed '${val}'.`);
         await refreshAll();
       } else if (btn.dataset.restoreType) {
         const t = btn.dataset.restoreType;
         const id = btn.dataset.restoreId;
+        const ok = await confirmAction({
+          eyebrow: "AUDIT · RESTORE",
+          title: `Restore deleted ${t}?`,
+          message: "This reactivates the soft-deleted record in your ledger.",
+          details: [
+            ["Type", t],
+            ["Target ID", id],
+          ],
+          confirmLabel: "Restore",
+        });
+        if (!ok) return;
         const ep = t === "year" ? `/api/years/${id}/restore` : t === "month" ? `/api/months/${id}/restore` : `/api/expenses/${id}/restore`;
         await api(ep, { method: "POST" });
         showToast(`Restored ${t} ${id}.`);
@@ -1104,11 +1339,24 @@ function wireEvents() {
     if (!form) return;
     e.preventDefault();
     const input = form.querySelector("input");
-    if (!input.value.trim()) return;
+    const val = input.value.trim();
+    if (!val) return;
+    const field = form.dataset.addMetaField;
+    const ok = await confirmAction({
+      eyebrow: "TAXONOMY · CREATE",
+      title: `Add '${val}'?`,
+      message: "This option will become available across your dashboard dropdowns.",
+      details: [
+        ["List", field.replace("_", " ")],
+        ["New Option", val],
+      ],
+      confirmLabel: "Add Option",
+    });
+    if (!ok) return;
     try {
       await api("/api/metadata", {
         method: "POST",
-        body: JSON.stringify({ field: form.dataset.addMetaField, value: input.value.trim() }),
+        body: JSON.stringify({ field, value: val }),
       });
       input.value = "";
       showToast("Added custom option.");

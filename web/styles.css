@@ -1407,6 +1407,58 @@ body {
   margin-top: 6px;
 }
 
+/* Universal CRUD Confirmation Modal (layered above form modals) */
+.confirm-backdrop {
+  z-index: 90;
+  background: rgba(9, 10, 11, 0.84);
+}
+
+.confirm-card {
+  max-width: 460px;
+  border-color: var(--hairline-strong);
+}
+
+.confirm-message {
+  margin: 0 0 14px;
+  color: var(--color-ash);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.confirm-summary {
+  background: var(--color-obsidian);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.confirm-row-key {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-fog);
+  flex-shrink: 0;
+}
+
+.confirm-row-val {
+  color: var(--color-pure);
+  text-align: right;
+  word-break: break-word;
+}
+
 .toast {
   position: fixed;
   bottom: 22px;
