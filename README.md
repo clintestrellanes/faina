@@ -5,7 +5,7 @@
 **Zero-dependency, local-first, AI-assisted personal financial tracker with a dark editorial dashboard, full terminal & browser CRUD, and conflict-free 2-way Git sync across PC and Android Termux.**
 
 [![Python 3 Stdlib](https://img.shields.io/badge/Python-3.10%2B%20Stdlib-090a0b?style=flat-square&logo=python&logoColor=white)](#prerequisites)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-847dff?style=flat-square)](#key-features)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-847dff?style=flat-square)](#why-faina)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Android%20Termux-00b3dd?style=flat-square)](#one-command-setup)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2e2e2e?style=flat-square)](LICENSE)
 
@@ -21,7 +21,11 @@
 
 ## Why FAINA?
 
-Most personal finance trackers force you to choose between **cloud subscription apps that own your data**, **clunky mobile spreadsheets**, or **heavy self-hosted stacks**. FAINA takes a local-first plain-data approach:
+> *"I made FAINA because I want full control and personalization — and you can have that too. Plus, with AI agents, you get your own secretary working for you. This way, I can handle my finances easily: I just review and check, with as little manual input as possible."*
+
+**FAINA is an AI-agent harness and financial right hand.** Rather than being another rigid cloud finance app, it gives your LLMs and coding agents (like Antigravity, Claude Code, or any CLI-capable agent) structured tools, guardrails, audit logging, and conflict-free Git sync so they handle the tedious logging, categorization, and reporting — while you keep full ownership and simply review, verify, and stay in control.
+
+Most personal finance trackers force you to choose between **cloud subscription apps that own your data**, **clunky mobile spreadsheets**, or **heavy self-hosted stacks**. FAINA takes a local-first, agent-ready approach:
 
 - **Zero dependencies & zero build step:** Pure Python 3 standard library + vanilla HTML/CSS/JS. No `node_modules`, no `.venv`, no `pip install`, no hosted database — clones in seconds on both desktop and Android Termux.
 - **Public App + Private `data/` Vault:** Open-source app code (`faina/`) stays cleanly separated from your personal financial records (`faina/data/` in your own **Private** GitHub repo). Upgrade FAINA anytime via `faina upgrade` without ever touching or exposing your finances.
