@@ -120,13 +120,59 @@ function confirmAction({ eyebrow = "CONFIRM ACTION", title = "Confirm changes?",
   });
 }
 
+const SIDEBAR_STORAGE_KEY = "faina.sidebarCollapsed";
+
+function isMobileViewport() {
+  return window.innerWidth <= 920;
+}
+
+function updateSidebarToggleA11y() {
+  const btn = document.getElementById("btn-open-sidebar");
+  const layout = document.getElementById("dashboard-layout");
+  const sidebar = document.getElementById("sidebar");
+  if (!btn || !layout || !sidebar) return;
+  const isOpen = isMobileViewport()
+    ? sidebar.classList.contains("open")
+    : !layout.classList.contains("sidebar-collapsed");
+  btn.setAttribute("aria-expanded", String(isOpen));
+  btn.setAttribute("aria-label", isOpen ? "Collapse sidebar" : "Expand sidebar");
+  btn.title = isOpen ? "Hide sidebar" : "Show sidebar";
+}
+
+function setDesktopSidebarCollapsed(collapsed, persist = true) {
+  const layout = document.getElementById("dashboard-layout");
+  layout.classList.toggle("sidebar-collapsed", Boolean(collapsed));
+  if (persist) {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+    } catch (_) {}
+  }
+  updateSidebarToggleA11y();
+}
+
 function openSidebar() {
+  if (!isMobileViewport()) {
+    setDesktopSidebarCollapsed(false);
+    return;
+  }
   document.getElementById("sidebar").classList.add("open");
   document.getElementById("drawer-backdrop").classList.remove("hidden");
+  updateSidebarToggleA11y();
 }
 function closeSidebar() {
   document.getElementById("sidebar").classList.remove("open");
   document.getElementById("drawer-backdrop").classList.add("hidden");
+  updateSidebarToggleA11y();
+}
+function toggleSidebar() {
+  if (isMobileViewport()) {
+    const isOpen = document.getElementById("sidebar").classList.contains("open");
+    if (isOpen) closeSidebar();
+    else openSidebar();
+  } else {
+    const layout = document.getElementById("dashboard-layout");
+    setDesktopSidebarCollapsed(!layout.classList.contains("sidebar-collapsed"));
+  }
 }
 
 function buildStateUrl() {
@@ -876,7 +922,17 @@ function wireEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  document.getElementById("btn-open-sidebar").addEventListener("click", openSidebar);
+  try {
+    if (localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1") {
+      setDesktopSidebarCollapsed(true, false);
+    } else {
+      updateSidebarToggleA11y();
+    }
+  } catch (_) {
+    updateSidebarToggleA11y();
+  }
+
+  document.getElementById("btn-open-sidebar").addEventListener("click", toggleSidebar);
   document.getElementById("btn-close-sidebar").addEventListener("click", closeSidebar);
   document.getElementById("drawer-backdrop").addEventListener("click", closeSidebar);
 
@@ -917,6 +973,9 @@ function wireEvents() {
       const bar = document.getElementById("control-bar");
       bar.classList.remove("header-hidden");
       setMobileControlsOpen(false);
+      closeSidebar();
+    } else {
+      updateSidebarToggleA11y();
     }
   });
 
@@ -1103,9 +1162,7 @@ function wireEvents() {
   document.getElementById("btn-open-import-csv").addEventListener("click", () => openModal("modal-csv"));
 
   document.getElementById("btn-sync-startup").addEventListener("click", triggerSyncStartup);
-  document.getElementById("btn-topbar-sync").addEventListener("click", triggerSyncStartup);
   document.getElementById("btn-sync-update").addEventListener("click", openUpdateModal);
-  document.getElementById("btn-topbar-update").addEventListener("click", openUpdateModal);
 
   document.getElementById("btn-export-csv").addEventListener("click", () => {
     const qs = new URLSearchParams();

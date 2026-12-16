@@ -17,7 +17,7 @@
   <!-- Mobile Drawer Scrim -->
   <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
 
-  <div class="dashboard-layout">
+  <div class="dashboard-layout" id="dashboard-layout">
     <!-- LEFT SIDEBAR (Abyss #090a0b) -->
     <aside class="sidebar" id="sidebar" aria-label="Primary Sidebar Navigation">
       <div class="sidebar-top">
@@ -116,7 +116,7 @@
       <!-- Sticky Glassmorphic Control Panel Bar -->
       <header class="control-bar" id="control-bar">
         <div class="control-bar-left">
-          <button class="glass-btn mobile-only" id="btn-open-sidebar" aria-label="Open sidebar">☰</button>
+          <button class="glass-btn sidebar-toggle-btn" id="btn-open-sidebar" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true" title="Hide sidebar">☰</button>
           <div class="breadcrumb-block">
             <span class="mono-label" id="active-breadcrumb">OVERVIEW · ALL-TIME</span>
           </div>
@@ -126,8 +126,6 @@
           <button class="glass-btn mobile-only" id="btn-toggle-controls" aria-expanded="false" aria-controls="scope-bar">
             <span>▾ Period</span>
           </button>
-          <button class="ghost-btn desktop-hide-sm" id="btn-topbar-sync" title="Sync from GitHub">↻ Sync</button>
-          <button class="ghost-btn desktop-hide-sm" id="btn-topbar-update" title="Commit & Push">↑ Update</button>
           <button class="primary-cta" id="btn-open-add-expense">
             <span class="cta-label-full">Add Expense</span>
             <span class="cta-label-short">+ Add</span>
