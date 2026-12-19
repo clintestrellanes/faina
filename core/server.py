@@ -111,6 +111,7 @@ def make_handler(root: str | Path | None = None) -> type[BaseHTTPRequestHandler]
                     month_key = self._query_param(qs, "month")
                     if month_key:
                         year, _, month_key = parse_month_key(month_key)
+                    date_filter = self._query_param(qs, "date")
                     filters = dict(
                         category=self._query_param(qs, "category"),
                         type_mode=self._query_param(qs, "type_mode"),
@@ -119,7 +120,7 @@ def make_handler(root: str | Path | None = None) -> type[BaseHTTPRequestHandler]
                         search=self._query_param(qs, "search"),
                     )
                     summary = store.summarize(year=year, month_key=month_key, **filters)
-                    expenses = store.list_expenses(year=year, month_key=month_key, **filters)
+                    expenses = store.list_expenses(year=year, month_key=month_key, date=date_filter, **filters)
                     all_summary = store.summarize()
                     pending = inbox.list_active_items()
                     ai_message = inbox.get_ai_message()
@@ -146,6 +147,7 @@ def make_handler(root: str | Path | None = None) -> type[BaseHTTPRequestHandler]
                     expenses = store.list_expenses(
                         year=int(year_s) if year_s else None,
                         month_key=self._query_param(qs, "month"),
+                        date=self._query_param(qs, "date"),
                         category=self._query_param(qs, "category"),
                         type_mode=self._query_param(qs, "type_mode"),
                         payment_method=self._query_param(qs, "payment_method"),

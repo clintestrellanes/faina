@@ -157,6 +157,61 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertGreaterEqual(audit_res["count"], 6)
 
+    def test_date_filter_preserves_monthly_timeline_graph_and_filters_ledger(self) -> None:
+        _, html = self._req("GET", "/")
+        self.assertIn('id="expenses-timeline-panel"', html)
+        self.assertIn('id="chart-expenses-trend"', html)
+
+        self._req(
+            "POST",
+            "/api/expenses",
+            {
+                "date": "2026-12-10",
+                "item": "Morning Coffee",
+                "category": "Food & Dining",
+                "type_mode": "Want",
+                "payment_method": "GCash",
+                "amount": 120,
+            },
+        )
+        self._req(
+            "POST",
+            "/api/expenses",
+            {
+                "date": "2026-12-10",
+                "item": "Lunch",
+                "category": "Food & Dining",
+                "type_mode": "Need",
+                "payment_method": "Cash",
+                "amount": 180,
+            },
+        )
+        self._req(
+            "POST",
+            "/api/expenses",
+            {
+                "date": "2026-12-12",
+                "item": "Jeep Fare",
+                "category": "Transportation",
+                "type_mode": "Need",
+                "payment_method": "Cash",
+                "amount": 25,
+            },
+        )
+
+        # Filtering /api/state by date filters ledger expenses while preserving full monthly by_date timeline
+        status, st = self._req("GET", "/api/state?month=2026-12&date=2026-12-10")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(st["expenses"]), 2)
+        self.assertTrue(all(e["date"] == "2026-12-10" for e in st["expenses"]))
+        self.assertEqual([r["date"] for r in st["summary"]["by_date"]], ["2026-12-10", "2026-12-12"])
+
+        # Direct /api/expenses?date=... filtering
+        status, exp_res = self._req("GET", "/api/expenses?date=2026-12-12")
+        self.assertEqual(status, 200)
+        self.assertEqual(exp_res["count"], 1)
+        self.assertEqual(exp_res["expenses"][0]["item"], "Jeep Fare")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -737,6 +737,7 @@ class LedgerStore:
         *,
         year: int | None = None,
         month_key: str | None = None,
+        date: str | None = None,
         category: str | None = None,
         type_mode: str | None = None,
         payment_method: str | None = None,
@@ -752,6 +753,9 @@ class LedgerStore:
         if month_key:
             _, _, mk = parse_month_key(month_key)
             items = [e for e in items if e["month_key"] == mk]
+        if date:
+            date_iso = parse_date_flexible(date)
+            items = [e for e in items if e["date"] == date_iso]
         if category:
             cl = category.strip().lower()
             items = [e for e in items if cl in str(e.get("category", "")).lower()]
@@ -789,6 +793,7 @@ class LedgerStore:
         *,
         year: int | None = None,
         month_key: str | None = None,
+        date: str | None = None,
         category: str | None = None,
         type_mode: str | None = None,
         payment_method: str | None = None,
@@ -799,6 +804,7 @@ class LedgerStore:
         expenses = self.list_expenses(
             year=year,
             month_key=month_key,
+            date=date,
             category=category,
             type_mode=type_mode,
             payment_method=payment_method,

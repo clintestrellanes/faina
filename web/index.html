@@ -359,6 +359,22 @@
             </div>
           </section>
 
+          <!-- Interactive Timeline Filter Graph -->
+          <section class="panel" id="expenses-timeline-panel">
+            <div class="panel-head">
+              <div>
+                <span class="mono-label">DATA SIGNAL · TIMELINE</span>
+                <h2 class="panel-title" id="expenses-trend-chart-title">Monthly trajectory</h2>
+              </div>
+              <div class="timeline-head-right">
+                <span class="mono-pill date-filter-pill hidden" id="expenses-date-filter-pill"></span>
+                <button class="ghost-btn-sm hidden" id="btn-clear-date-filter" type="button">Clear date ✕</button>
+                <span class="mono-pill" id="expenses-trend-chart-meta">0 PERIODS</span>
+              </div>
+            </div>
+            <div class="chart-stage" id="chart-expenses-trend"></div>
+          </section>
+
           <section class="panel">
             <!-- Filter Control Panel -->
             <div class="filters-grid">
@@ -372,6 +388,15 @@
                 <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
               </select>
               <button class="ghost-btn-sm" id="btn-reset-filters">Reset</button>
+            </div>
+
+            <div class="active-date-banner hidden" id="expenses-active-date-banner">
+              <div class="active-date-banner-main">
+                <span class="chart-readout-dot"></span>
+                <span class="mono-label">DATE FILTER</span>
+                <span class="active-date-banner-value" id="expenses-active-date-text"></span>
+              </div>
+              <button class="ghost-btn-sm" id="btn-clear-date-filter-banner" type="button">Show all dates ✕</button>
             </div>
 
             <div class="table-wrap">

@@ -4,7 +4,7 @@ const state = {
   tab: "overview",
   scopeYear: "",
   scopeMonth: "",
-  filters: { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "" },
+  filters: { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "", date: "" },
   auditFilters: { search: "", action: "" },
   data: null,
   audit: [],
@@ -193,6 +193,7 @@ async function refreshAll() {
     renderScopeControls();
     renderOverview();
     renderInbox();
+    renderExpensesTimeline();
     renderExpensesTable();
     renderSets();
     if (state.tab === "audit") {
@@ -398,16 +399,38 @@ function renderOverview() {
     document.getElementById("trend-chart-meta").textContent = `${s.by_date.length} ACTIVE DAY(S)`;
     renderCyanLineChart(
       "chart-trend",
-      s.by_date.map((r) => ({ label: r.date.slice(8), full: r.date, value: r.total, count: r.count })),
-      sym
+      s.by_date.map((r) => ({ key: r.date, label: r.date.slice(8), full: r.date, value: r.total, count: r.count })),
+      sym,
+      {
+        selectedKey: state.filters.date,
+        hintText: "TAP POINT",
+        activeHintText: "FILTERED IN LEDGER",
+        readoutActionLabel: "Filter in Ledger →",
+        onReadoutAction: (pt) => {
+          state.filters.date = pt.key;
+          switchTab("expenses");
+          refreshAll();
+        },
+      }
     );
   } else {
     document.getElementById("trend-chart-title").textContent = state.scopeYear ? `Monthly trajectory · ${state.scopeYear}` : "Monthly trajectory";
     document.getElementById("trend-chart-meta").textContent = `${s.by_month.length} MONTH(S)`;
     renderCyanLineChart(
       "chart-trend",
-      s.by_month.map((r) => ({ label: r.key.slice(2), full: r.label, value: r.total, count: r.count })),
-      sym
+      s.by_month.map((r) => ({ key: r.key, label: r.key.slice(2), full: r.label, value: r.total, count: r.count })),
+      sym,
+      {
+        hintText: "TAP POINT",
+        readoutActionLabel: "Open in Ledger →",
+        onReadoutAction: (pt) => {
+          state.scopeMonth = pt.key;
+          state.scopeYear = pt.key.slice(0, 4);
+          state.filters.date = "";
+          switchTab("expenses");
+          refreshAll();
+        },
+      }
     );
   }
 
@@ -440,13 +463,23 @@ function renderOverview() {
   }
 }
 
-/* Cyan Signal (#00b3dd) Interactive Line + Dot Trajectory Chart (Pressable on Mobile) */
-function renderCyanLineChart(containerId, items, sym) {
+/* Cyan Signal (#00b3dd) Interactive Line + Dot Trajectory Chart (Pressable on Mobile + Filterable) */
+function renderCyanLineChart(containerId, items, sym, options = {}) {
   const el = document.getElementById(containerId);
   if (!items || !items.length || items.every((i) => i.value === 0)) {
     el.innerHTML = `<div class="empty-state">No timeline data yet.</div>`;
     return;
   }
+  const {
+    selectedKey = "",
+    hintText = "TAP POINT",
+    activeHintText = "FILTERED · TAP AGAIN TO CLEAR",
+    hoverHintText = "",
+    onPointClick = null,
+    readoutActionLabel = "",
+    onReadoutAction = null,
+  } = options;
+
   const w = Math.max(480, items.length * 64);
   const h = 196;
   const padL = 22;
@@ -463,7 +496,9 @@ function renderCyanLineChart(containerId, items, sym) {
     return { ...item, idx, x, y };
   });
 
-  const defaultIdx = pts.length - 1;
+  const pinnedIdx = selectedKey ? pts.findIndex((p) => p.key === selectedKey) : -1;
+  const defaultIdx = pinnedIdx >= 0 ? pinnedIdx : pts.length - 1;
+  let currentIdx = defaultIdx;
   const initPt = pts[defaultIdx];
   const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const baselineY = padT + chartH;
@@ -476,26 +511,33 @@ function renderCyanLineChart(containerId, items, sym) {
     return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${w - padR}" y2="${gy.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />`;
   }).join("");
 
-  const dots = pts.map((p) => `
-    <g class="chart-point" data-idx="${p.idx}" tabindex="0" role="button" aria-label="${esc(p.full)}: ${fmtMoney(p.value, sym)}">
+  const dots = pts.map((p) => {
+    const isPinned = pinnedIdx >= 0 && p.idx === pinnedIdx;
+    const isFocused = p.idx === defaultIdx;
+    return `
+    <g class="chart-point" data-idx="${p.idx}" tabindex="0" role="button" aria-pressed="${isPinned ? "true" : "false"}" aria-label="${esc(p.full)}: ${fmtMoney(p.value, sym)}">
       <title>${esc(p.full)}: ${fmtMoney(p.value, sym)}</title>
       <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="20" fill="transparent" />
-      <circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.idx === defaultIdx ? "6" : "4.5"}" fill="${p.idx === defaultIdx ? "#ffffff" : "#00b3dd"}" stroke="${p.idx === defaultIdx ? "#00b3dd" : "#2e2e2e"}" stroke-width="2.2" />
-      <text class="chart-x-label" x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="${p.idx === defaultIdx ? "#ffffff" : "#9f9fa0"}">${esc(p.label)}</text>
+      <circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPinned ? "6.5" : isFocused ? "6" : "4.5"}" fill="${isPinned || isFocused ? "#ffffff" : "#00b3dd"}" stroke="${isPinned || isFocused ? "#00b3dd" : "#2e2e2e"}" stroke-width="${isPinned ? "2.6" : "2.2"}" />
+      <text class="chart-x-label" x="${p.x.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-family="Roboto Mono, monospace" font-size="10" fill="${isPinned || isFocused ? "#ffffff" : "#9f9fa0"}">${esc(p.label)}</text>
     </g>
-  `).join("");
+  `;
+  }).join("");
 
   const countText = (pt) => (pt.count !== undefined ? `${pt.count} txn${pt.count === 1 ? "" : "s"}` : "");
 
   el.innerHTML = `
-    <div class="chart-readout">
+    <div class="chart-readout ${pinnedIdx >= 0 ? "is-filtered" : ""}" data-ro-bar>
       <div class="chart-readout-main">
         <span class="chart-readout-dot"></span>
         <span class="chart-readout-date" data-ro-date>${esc(initPt.full)}</span>
         <span class="chart-readout-val" data-ro-val>${fmtMoney(initPt.value, sym)}</span>
         <span class="chart-readout-count" data-ro-count>${esc(countText(initPt))}</span>
       </div>
-      <span class="chart-readout-hint">TAP POINT</span>
+      <div class="chart-readout-side">
+        ${readoutActionLabel ? `<button type="button" class="chart-readout-action" data-ro-action>${esc(readoutActionLabel)}</button>` : ""}
+        <span class="chart-readout-hint" data-ro-hint>${esc(pinnedIdx >= 0 ? activeHintText : hintText)}</span>
+      </div>
     </div>
     <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:204px;display:block;touch-action:manipulation">
       ${gridLines}
@@ -508,46 +550,93 @@ function renderCyanLineChart(containerId, items, sym) {
     </svg>
   `;
 
+  const roBar = el.querySelector("[data-ro-bar]");
   const roDate = el.querySelector("[data-ro-date]");
   const roVal = el.querySelector("[data-ro-val]");
   const roCount = el.querySelector("[data-ro-count]");
+  const roHint = el.querySelector("[data-ro-hint]");
+  const roAction = el.querySelector("[data-ro-action]");
+  const svgEl = el.querySelector("svg");
   const guide = el.querySelector(".chart-guide");
   const ring = el.querySelector(".chart-active-ring");
   const pointEls = el.querySelectorAll(".chart-point");
 
-  const selectPoint = (idx) => {
+  const applyVisualState = (idx, isPreview = false) => {
     const pt = pts[idx];
     if (!pt) return;
     roDate.textContent = pt.full;
     roVal.textContent = fmtMoney(pt.value, sym);
     roCount.textContent = countText(pt);
+
+    const isShowingPinned = pinnedIdx >= 0 && idx === pinnedIdx;
+    roBar.classList.toggle("is-filtered", isShowingPinned);
+    if (isShowingPinned) {
+      roHint.textContent = activeHintText;
+    } else if (isPreview && hoverHintText) {
+      roHint.textContent = hoverHintText;
+    } else {
+      roHint.textContent = hintText;
+    }
+
     guide.setAttribute("x1", pt.x.toFixed(1));
     guide.setAttribute("x2", pt.x.toFixed(1));
     ring.setAttribute("cx", pt.x.toFixed(1));
     ring.setAttribute("cy", pt.y.toFixed(1));
     pointEls.forEach((g) => {
-      const active = Number(g.dataset.idx) === idx;
+      const gIdx = Number(g.dataset.idx);
+      const isPinned = pinnedIdx >= 0 && gIdx === pinnedIdx;
+      const isFocused = gIdx === idx;
+      const active = isPinned || isFocused;
       const dot = g.querySelector(".chart-dot");
       const lbl = g.querySelector(".chart-x-label");
-      dot.setAttribute("r", active ? "6" : "4.5");
+      dot.setAttribute("r", isPinned ? "6.5" : isFocused ? "6" : "4.5");
       dot.setAttribute("fill", active ? "#ffffff" : "#00b3dd");
       dot.setAttribute("stroke", active ? "#00b3dd" : "#2e2e2e");
+      dot.setAttribute("stroke-width", isPinned ? "2.6" : "2.2");
       lbl.setAttribute("fill", active ? "#ffffff" : "#9f9fa0");
     });
   };
 
   pointEls.forEach((g) => {
     const idx = Number(g.dataset.idx);
-    g.addEventListener("pointerdown", () => selectPoint(idx));
-    g.addEventListener("click", () => selectPoint(idx));
-    g.addEventListener("mouseenter", () => selectPoint(idx));
+    g.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (!onPointClick) currentIdx = idx;
+      applyVisualState(idx, Boolean(onPointClick));
+    });
+    g.addEventListener("click", () => {
+      if (onPointClick) {
+        onPointClick(pts[idx]);
+      } else {
+        currentIdx = idx;
+        applyVisualState(idx, false);
+      }
+    });
     g.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        selectPoint(idx);
+        if (onPointClick) {
+          onPointClick(pts[idx]);
+        } else {
+          currentIdx = idx;
+          applyVisualState(idx, false);
+        }
       }
     });
   });
+
+  if (onPointClick && svgEl) {
+    svgEl.addEventListener("mouseleave", () => {
+      applyVisualState(defaultIdx, false);
+    });
+  }
+
+  if (roAction && onReadoutAction) {
+    roAction.addEventListener("click", () => {
+      const pt = pts[currentIdx];
+      if (pt) onReadoutAction(pt);
+    });
+  }
 }
 
 /* Cyan Signal (#00b3dd) Interactive Vertical Bar Chart for Day of the Week (Pressable on Mobile) */
@@ -692,11 +781,80 @@ function renderInbox() {
   }).join("");
 }
 
+function renderExpensesTimeline() {
+  const d = state.data;
+  const s = d.summary;
+  const sym = d.currency_symbol || "₱";
+  const activeDate = state.filters.date;
+
+  const datePill = document.getElementById("expenses-date-filter-pill");
+  const clearBtn = document.getElementById("btn-clear-date-filter");
+  if (activeDate) {
+    datePill.textContent = `DATE: ${activeDate}`;
+    datePill.classList.remove("hidden");
+    clearBtn.classList.remove("hidden");
+  } else {
+    datePill.classList.add("hidden");
+    clearBtn.classList.add("hidden");
+  }
+
+  if (state.scopeMonth) {
+    document.getElementById("expenses-trend-chart-title").textContent = `Daily spend · ${state.scopeMonth}`;
+    document.getElementById("expenses-trend-chart-meta").textContent = `${s.by_date.length} ACTIVE DAY(S)`;
+    renderCyanLineChart(
+      "chart-expenses-trend",
+      s.by_date.map((r) => ({ key: r.date, label: r.date.slice(8), full: r.date, value: r.total, count: r.count })),
+      sym,
+      {
+        selectedKey: activeDate,
+        hintText: "TAP POINT TO FILTER",
+        activeHintText: "FILTERED · TAP AGAIN TO CLEAR",
+        hoverHintText: "CLICK TO FILTER DATE",
+        onPointClick: (pt) => {
+          state.filters.date = state.filters.date === pt.key ? "" : pt.key;
+          refreshAll();
+        },
+      }
+    );
+  } else {
+    document.getElementById("expenses-trend-chart-title").textContent =
+      state.scopeYear ? `Monthly trajectory · ${state.scopeYear}` : "Monthly trajectory";
+    document.getElementById("expenses-trend-chart-meta").textContent = `${s.by_month.length} MONTH(S)`;
+    renderCyanLineChart(
+      "chart-expenses-trend",
+      s.by_month.map((r) => ({ key: r.key, label: r.key.slice(2), full: r.label, value: r.total, count: r.count })),
+      sym,
+      {
+        hintText: "TAP MONTH TO DRILL DOWN",
+        hoverHintText: "CLICK TO OPEN MONTH",
+        onPointClick: (pt) => {
+          state.scopeMonth = pt.key;
+          state.scopeYear = pt.key.slice(0, 4);
+          state.filters.date = "";
+          refreshAll();
+        },
+      }
+    );
+  }
+}
+
 function renderExpensesTable() {
   const d = state.data;
   const sym = d.currency_symbol || "₱";
   const expenses = d.expenses || [];
   const tbody = document.getElementById("expenses-table-body");
+
+  const activeDate = state.filters.date;
+  const dateBanner = document.getElementById("expenses-active-date-banner");
+  if (activeDate) {
+    const dayName = computeDayName(activeDate);
+    const dayTotal = expenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+    document.getElementById("expenses-active-date-text").textContent =
+      `${activeDate}${dayName ? ` (${dayName})` : ""} · ${expenses.length} expense${expenses.length === 1 ? "" : "s"} · ${fmtMoney(dayTotal, sym)}`;
+    dateBanner.classList.remove("hidden");
+  } else {
+    dateBanner.classList.add("hidden");
+  }
 
   if (!expenses.length) {
     tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No matching expenses found.</td></tr>`;
@@ -986,6 +1144,7 @@ function wireEvents() {
   const resetToAllTime = () => {
     state.scopeYear = "";
     state.scopeMonth = "";
+    state.filters.date = "";
     refreshAll();
   };
   document.querySelector('.scope-pill[data-scope="all"]').addEventListener("click", resetToAllTime);
@@ -997,13 +1156,23 @@ function wireEvents() {
   document.getElementById("scope-year").addEventListener("change", (e) => {
     state.scopeYear = e.target.value;
     if (state.scopeMonth && !state.scopeMonth.startsWith(state.scopeYear)) state.scopeMonth = "";
+    state.filters.date = "";
     refreshAll();
   });
   document.getElementById("scope-month").addEventListener("change", (e) => {
     state.scopeMonth = e.target.value;
     if (state.scopeMonth) state.scopeYear = state.scopeMonth.slice(0, 4);
+    state.filters.date = "";
     refreshAll();
   });
+
+  const clearDateFilter = () => {
+    if (!state.filters.date) return;
+    state.filters.date = "";
+    refreshAll();
+  };
+  document.getElementById("btn-clear-date-filter").addEventListener("click", clearDateFilter);
+  document.getElementById("btn-clear-date-filter-banner").addEventListener("click", clearDateFilter);
 
   // Expense Filters
   const filterMap = [
@@ -1020,7 +1189,7 @@ function wireEvents() {
     });
   }
   document.getElementById("btn-reset-filters").addEventListener("click", () => {
-    state.filters = { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "" };
+    state.filters = { search: "", category: "", type_mode: "", payment_method: "", day_of_week: "", date: "" };
     for (const [id] of filterMap) document.getElementById(id).value = "";
     refreshAll();
   });
@@ -1401,12 +1570,14 @@ function wireEvents() {
       } else if (btn.dataset.sidebarYear) {
         state.scopeYear = btn.dataset.sidebarYear;
         state.scopeMonth = "";
+        state.filters.date = "";
         if (state.tab !== "expenses") switchTab("overview");
         else closeSidebar();
         await refreshAll();
       } else if (btn.dataset.sidebarMonth) {
         state.scopeMonth = btn.dataset.sidebarMonth;
         state.scopeYear = state.scopeMonth.slice(0, 4);
+        state.filters.date = "";
         if (state.tab !== "expenses") switchTab("overview");
         else closeSidebar();
         await refreshAll();
@@ -1473,6 +1644,7 @@ function wireEvents() {
       } else if (btn.dataset.jumpYear) {
         state.scopeYear = btn.dataset.jumpYear;
         state.scopeMonth = "";
+        state.filters.date = "";
         switchTab("overview");
         await refreshAll();
       } else if (btn.dataset.editYear) {
@@ -1494,6 +1666,7 @@ function wireEvents() {
       } else if (btn.dataset.jumpMonth) {
         state.scopeMonth = btn.dataset.jumpMonth;
         state.scopeYear = state.scopeMonth.slice(0, 4);
+        state.filters.date = "";
         switchTab("overview");
         await refreshAll();
       } else if (btn.dataset.editMonth) {
